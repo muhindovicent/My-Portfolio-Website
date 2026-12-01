@@ -1,8 +1,13 @@
 import { Router } from 'express';
 import { createCrudRouter } from '../../lib/crudFactory';
 import { mediaAssetSchema } from '../../lib/validators';
+import mediaUploadRoutes from './mediaUpload';
 
 const router = Router();
+
+// Upload endpoint (multipart/form-data) mounted before CRUD so DELETE /:id
+// with storage cleanup takes precedence over the generic CRUD delete.
+router.use(mediaUploadRoutes);
 
 router.use(
   createCrudRouter({
