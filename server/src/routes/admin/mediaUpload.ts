@@ -3,7 +3,7 @@ import multer from 'multer';
 import { asyncHandler, AppError } from '../../middleware/error';
 import { requireAdmin, AuthenticatedRequest } from '../../middleware/auth';
 import { auditLog } from '../../lib/audit';
-import { uploadFile, deleteFile, isStorageConfigured, validateFile } from '../../lib/storage';
+import { uploadFile, deleteFile, isStorageConfigured, validateFile, isValidObjectKey } from '../../lib/storage';
 import { db } from '../../config/db';
 
 const router = Router();
@@ -22,7 +22,7 @@ const upload = multer({
   },
 });
 
-// Multer augments Express.Request with `file`. Use a local type for access.
+// Multer augments Express.Request with `file`.
 type MulterRequest = Request & { file?: Express.Multer.File };
 
 function asAdminReq(req: Request): AuthenticatedRequest {
@@ -30,7 +30,9 @@ function asAdminReq(req: Request): AuthenticatedRequest {
 }
 
 // POST /api/admin/media/upload — authenticated administrator image/document upload.
-// CSRF protection is applied by the parent admin router (csrfMiddleware).
+// CSRF protection is applied by the parent admin router (csrfMiddleware). The
+// client must send the CSRF token via the X-CSRF-Token header; multer does not
+// parse JSON bodies so the token cannot be sent in a body field.
 router.post(
   '/upload',
   requireAdmin,
@@ -65,7 +67,7 @@ router.post(
     });
 
     await auditLog({
-      req: req as any,
+      req: adminReq,
       action: 'CREATE',
       entity: 'MediaAsset',
       entityId: mediaAsset.id,
@@ -89,6 +91,7 @@ router.post(
 );
 
 // DELETE /api/admin/media/:id — deletes the MediaAsset record and the stored object.
+// Only objects under the uploads/ prefix can be deleted; arbitrary object keys are rejected.
 router.delete(
   '/:id',
   requireAdmin,
@@ -99,15 +102,21 @@ router.delete(
       throw new AppError('Media asset not found', 404);
     }
 
-    // Extract the object key from the public URL for cleanup.
+    // Extract and validate the object key from the public URL before deletion.
     let objectKey: string | null = null;
     try {
       const publicUrlBase = process.env.R2_PUBLIC_URL || '';
       if (publicUrlBase && existing.url && existing.url.startsWith(publicUrlBase)) {
-        objectKey = existing.url.slice(publicUrlBase.length).replace(/^\//, '');
+        const candidateKey = existing.url.slice(publicUrlBase.length).replace(/^\//, '');
+        if (isValidObjectKey(candidateKey)) {
+          objectKey = candidateKey;
+        } else {
+          throw new Error(`Unsafe object key in media asset ${id}: ${candidateKey}`);
+        }
       }
-    } catch {
-      // If storage isn't configured, we can still delete the DB record.
+    } catch (error) {
+      // Log but do not block DB deletion if key parsing fails.
+      console.error(`Failed to resolve storage key for media asset ${id}:`, error);
     }
 
     if (objectKey) {

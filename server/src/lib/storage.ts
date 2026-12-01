@@ -5,13 +5,27 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/png',
   'image/gif',
   'image/webp',
-  'image/svg+xml',
   'application/pdf',
 ]);
 
+// SVG is intentionally excluded: SVG files can contain embedded JavaScript and
+// are a well-known XSS vector when served to browsers. Re-enable only with
+// server-side sanitization and strict Content-Security-Policy controls.
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 
 const STORAGE_PATH_PREFIX = 'uploads';
+
+// Magic byte signatures for allowed file types. Used to verify actual file
+// content rather than trusting MIME headers sent by the client.
+const MAGIC_BYTES: Record<string, Buffer> = {
+  'image/jpeg': Buffer.from([0xff, 0xd8, 0xff]),
+  'image/png': Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+  'image/gif': Buffer.from([0x47, 0x49, 0x46, 0x38]),
+  'image/webp': Buffer.from([0x52, 0x49, 0x46, 0x46]), // RIFF
+  'application/pdf': Buffer.from([0x25, 0x50, 0x44, 0x46]), // %PDF
+};
+
+const WEBP_RIFF_CHECK = Buffer.from([0x57, 0x45, 0x42, 0x50]); // WEBP at offset 8
 
 let s3Client: S3Client | null = null;
 
@@ -74,13 +88,57 @@ export function isStorageConfigured(): boolean {
   );
 }
 
-export function validateFile(file: { mimetype?: string | undefined; size?: number | undefined }): void {
+const DANGEROUS_EXTENSIONS = new Set([
+  'html', 'htm', 'js', 'mjs', 'cjs', 'jsx', 'tsx', 'svg', 'xml',
+  'php', 'py', 'rb', 'sh', 'bat', 'cmd', 'exe', 'dll', 'so',
+]);
+
+export function validateFile(file: { mimetype?: string | undefined; originalname?: string | undefined; size?: number | undefined }): void {
   if (!file.mimetype || !ALLOWED_MIME_TYPES.has(file.mimetype)) {
     const allowed = Array.from(ALLOWED_MIME_TYPES).join(', ');
     throw new Error(`Invalid file type "${file.mimetype ?? 'unknown'}". Allowed types: ${allowed}`);
   }
   if (file.size !== undefined && file.size > MAX_FILE_SIZE) {
     throw new Error(`File too large: ${file.size} bytes. Maximum: ${MAX_FILE_SIZE} bytes (5 MB).`);
+  }
+  if (file.originalname) {
+    const ext = file.originalname.split('.').pop()?.toLowerCase();
+    if (ext && DANGEROUS_EXTENSIONS.has(ext)) {
+      throw new Error(`File extension ".${ext}" is not allowed for upload.`);
+    }
+  }
+}
+
+export async function verifyFileContent(buffer: Buffer, declaredMimeType: string): Promise<void> {
+  // Verify actual file magic bytes match the declared MIME type. Prevents
+  // MIME-header spoofing where a malicious file claims to be an image/PDF.
+  const signature = MAGIC_BYTES[declaredMimeType];
+  if (!signature) {
+    throw new Error(`Unsupported MIME type for content verification: ${declaredMimeType}`);
+  }
+  if (buffer.length < signature.length) {
+    throw new Error('File too small to contain a valid header.');
+  }
+  for (let i = 0; i < signature.length; i++) {
+    if (buffer[i] !== signature[i]) {
+      throw new Error(`File content does not match declared type "${declaredMimeType}".`);
+    }
+  }
+  // WebP files use the RIFF container: "RIFF" at offset 0 and "WEBP" at offset 8.
+  if (declaredMimeType === 'image/webp') {
+    if (buffer.length < 12) {
+      throw new Error('WebP file too small to contain a valid header.');
+    }
+    let webpMatch = true;
+    for (let i = 0; i < 4; i++) {
+      if (buffer[8 + i] !== WEBP_RIFF_CHECK[i]) {
+        webpMatch = false;
+        break;
+      }
+    }
+    if (!webpMatch) {
+      throw new Error('File content does not match declared type "image/webp".');
+    }
   }
 }
 
@@ -91,9 +149,25 @@ export function buildObjectKey(originalName: string | undefined): string {
   return `${STORAGE_PATH_PREFIX}/${uniqueId}-${safeBase}${extension}`;
 }
 
+export function isValidObjectKey(key: string): boolean {
+  // Only allow keys under the uploads prefix. Reject path traversal,
+  // absolute paths, and any key that escapes the intended storage directory.
+  if (!key || typeof key !== 'string') return false;
+  if (!key.startsWith(`${STORAGE_PATH_PREFIX}/`)) return false;
+  if (key.includes('..')) return false;
+  if (key.startsWith('/') || key.includes('\\')) return false;
+  const segments = key.split('/');
+  return segments.every((seg) => seg !== '' && seg !== '.' && seg !== '..');
+}
+
 export async function uploadFile(buffer: Buffer, info: { mimetype?: string | undefined; originalname?: string | undefined; size?: number | undefined }): Promise<UploadedFileInfo> {
   const storageConfig = getStorageConfig();
   validateFile(info);
+
+  // Verify actual file content against declared MIME type.
+  if (info.mimetype) {
+    await verifyFileContent(buffer, info.mimetype);
+  }
 
   const key = buildObjectKey(info.originalname);
   const client = getS3Client();
@@ -117,6 +191,9 @@ export async function uploadFile(buffer: Buffer, info: { mimetype?: string | und
 }
 
 export async function deleteFile(key: string): Promise<void> {
+  if (!isValidObjectKey(key)) {
+    throw new Error(`Unsafe object key rejected for deletion: ${key}`);
+  }
   const storageConfig = getStorageConfig();
   const client = getS3Client();
 

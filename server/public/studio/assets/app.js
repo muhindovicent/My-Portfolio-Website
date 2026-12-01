@@ -820,7 +820,7 @@ async function renderAbout() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Media library                                                       */
+/* Media library                                                      */
 /* ------------------------------------------------------------------ */
 
 async function renderMedia() {
@@ -828,7 +828,7 @@ async function renderMedia() {
   const container = h('div', {});
   view.append(
     h('div', { class: 'toolbar' },
-      h('button', { class: 'button primary', type: 'button' }, icon('plus'), ' Add media'),
+      h('button', { class: 'button primary', type: 'button' }, icon('plus'), ' Upload file'),
       h('span', { class: 'spacer' }),
       h('span', { class: 'sub-cell', id: 'media-count' }),
     ),
@@ -836,7 +836,52 @@ async function renderMedia() {
   );
 
   const addButton = view.querySelector('.toolbar button');
-  addButton.addEventListener('click', () => openMediaEditor());
+  addButton.addEventListener('click', () => openUploadDialog());
+
+  function renderMediaItem(item) {
+    const sizeKB = item.size ? `${(item.size / 1024).toFixed(1)} KB` : '—';
+    const isImage = (item.mimeType || '').startsWith('image/');
+    return h('div', { class: 'media-item' },
+      isImage
+        ? h('img', { src: item.url, alt: item.alt || item.filename, loading: 'lazy' })
+        : h('div', { class: 'media-placeholder' }, icon('media')),
+      h('div', { class: 'media-meta' },
+        h('div', { class: 'media-filename' }, item.filename),
+        h('div', { class: 'media-details' }, `${item.mimeType || '—'} · ${sizeKB}`),
+      ),
+      h('div', { class: 'media-actions' },
+        h('button', {
+          class: 'button small ghost',
+          type: 'button',
+          'aria-label': `Copy URL for ${item.filename}`,
+          onclick: async () => {
+            try {
+              await navigator.clipboard.writeText(item.url);
+              toast('URL copied.');
+            } catch {
+              toast('Unable to copy URL.', 'error');
+            }
+          },
+        }, icon('external')),
+        h('button', {
+          class: 'button small danger',
+          type: 'button',
+          'aria-label': `Delete ${item.filename}`,
+          onclick: async () => {
+            const ok = await confirmDialog({ title: 'Delete media', message: `Remove “${item.filename}”? This cannot be undone.`, confirmLabel: 'Delete' });
+            if (!ok) return;
+            try {
+              await api.remove('media', item.id);
+              toast('Media deleted.');
+              load();
+            } catch (error) {
+              toast(error.message, 'error');
+            }
+          },
+        }, 'Delete'),
+      ),
+    );
+  }
 
   async function load() {
     clear(container);
@@ -846,63 +891,78 @@ async function renderMedia() {
       clear(container);
       document.getElementById('media-count').textContent = `${response.meta.total} file${response.meta.total === 1 ? '' : 's'}`;
       if (!response.data.length) {
-        container.append(stateView({ status: 'empty', title: 'No media yet', message: 'Add images to use across your portfolio.' }));
+        container.append(stateView({ status: 'empty', title: 'No media yet', message: 'Upload images and documents to use across your portfolio.' }));
         return;
       }
-      container.append(h('div', { class: 'media-grid' }, response.data.map((item) => h('div', { class: 'media-item' },
-        h('img', { src: item.url, alt: item.alt || item.filename, loading: 'lazy' }),
-        h('div', { class: 'media-meta' }, item.filename),
-        h('div', { class: 'media-actions' },
-          h('button', {
-            class: 'button small danger',
-            type: 'button',
-            'aria-label': `Delete ${item.filename}`,
-            onclick: async () => {
-              const ok = await confirmDialog({ title: 'Delete media', message: `Remove “${item.filename}”?`, confirmLabel: 'Delete' });
-              if (!ok) return;
-              await api.remove('media', item.id);
-              toast('Media deleted.');
-              load();
-            },
-          }, 'Delete'),
-        ),
-      ))));
+      container.append(h('div', { class: 'media-grid' }, response.data.map((item) => renderMediaItem(item))));
     } catch (error) {
       clear(container);
       container.append(stateView({ status: 'error', title: 'Could not load media', message: error.message }));
     }
   }
 
-  function openMediaEditor() {
-    const urlField = field({ label: 'Image URL', name: 'url', type: 'url', required: true, hint: 'Use an absolute HTTPS URL.' });
-    const altField = field({ label: 'Alt text', name: 'alt' });
-    const nameField = field({ label: 'Filename', name: 'filename', required: true });
-    const typeField = field({ label: 'MIME type', name: 'mimeType', placeholder: 'image/jpeg' });
-    const form = h('form', { class: 'form-grid', novalidate: '' }, urlField, altField, nameField, typeField);
-    let closeMedia = () => {};
+  function openUploadDialog() {
+    const fileInput = h('input', { type: 'file', accept: '.jpg,.jpeg,.png,.gif,.webp,.pdf' });
+    const altField = field({ label: 'Alt text', name: 'alt', hint: 'Descriptive alt text for images (optional).' });
+    const form = h('form', { class: 'form-grid', novalidate: '' },
+      h('div', { class: 'field' },
+        h('label', { for: 'upload-file' }, 'File'),
+        fileInput,
+        h('span', { class: 'hint' }, 'Images (JPEG, PNG, GIF, WebP) and PDFs up to 5 MB. SVG and other executable types are not allowed.'),
+      ),
+      altField,
+    );
+    let closeUpload = () => {};
     const { close } = modal({
-      title: 'Add media',
+      title: 'Upload file',
       content: form,
       actions: [
-        h('button', { class: 'button ghost', type: 'button', onclick: () => closeMedia() }, 'Cancel'),
-        h('button', { class: 'button primary', type: 'submit' }, 'Add'),
+        h('button', { class: 'button ghost', type: 'button', onclick: () => closeUpload() }, 'Cancel'),
+        h('button', { class: 'button primary', type: 'submit', disabled: true }, 'Upload'),
       ],
     });
-    closeMedia = close;
+    closeUpload = close;
+
+    const submit = form.querySelector('button[type="submit"]');
+    fileInput.addEventListener('change', () => {
+      submit.disabled = !fileInput.files || fileInput.files.length === 0;
+    });
+
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      submit.disabled = true;
+      submit.textContent = 'Uploading…';
       try {
-        await api.create('media', {
-          url: form.elements.url.value.trim(),
-          alt: form.elements.alt.value.trim() || undefined,
-          filename: form.elements.filename.value.trim(),
-          mimeType: form.elements.mimeType.value.trim() || undefined,
+        const formData = new FormData();
+        formData.append('file', file);
+        const csrfToken = getCsrfToken();
+        const res = await fetch('/api/admin/media/upload', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            Accept: 'application/json',
+            ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+          },
+          body: formData,
         });
-        close();
-        toast('Media added.');
+        const text = await res.text();
+        let payload = null;
+        if (text) {
+          try { payload = JSON.parse(text); } catch { payload = null; }
+        }
+        if (!res.ok) {
+          const err = payload && payload.error ? payload.error : {};
+          throw new Error(err.message || `Upload failed (${res.status})`);
+        }
+        closeUpload();
+        toast('File uploaded.');
         load();
       } catch (error) {
         toast(error.message, 'error');
+        submit.disabled = false;
+        submit.textContent = 'Upload';
       }
     });
   }
