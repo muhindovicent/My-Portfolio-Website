@@ -23,6 +23,7 @@ const NAV = [
       { path: '/admin/experience', label: 'Experience', icon: 'experience' },
       { path: '/admin/leadership', label: 'Leadership', icon: 'leadership' },
       { path: '/admin/certifications', label: 'Certifications', icon: 'certifications' },
+      { path: '/admin/recognition', label: 'Recognition', icon: 'certifications' },
       { path: '/admin/skills', label: 'Skills', icon: 'skills' },
       { path: '/admin/media', label: 'Media Library', icon: 'media' },
     ],
@@ -54,6 +55,7 @@ const LIST_CONFIG = {
       { label: 'Label', name: 'label' },
       { label: 'Summary', name: 'summary', type: 'textarea' },
       { label: 'Detail', name: 'detail', type: 'textarea', full: true },
+      { label: 'Technologies', name: 'technologies', hint: 'Comma-separated list (e.g. React, Node.js, PostgreSQL).' },
       { label: 'Repository URL', name: 'repoUrl', type: 'url' },
       { label: 'Demo URL', name: 'demoUrl', type: 'url' },
       { label: 'Status', name: 'status', type: 'select', options: ['DRAFT', 'PUBLISHED', 'ARCHIVED'] },
@@ -173,6 +175,31 @@ const LIST_CONFIG = {
       h('td', {}, rowActions(row, 'certifications')),
     ),
   },
+  recognition: {
+    label: 'Recognition',
+    plural: 'Recognitions',
+    columns: [
+      { label: 'Title', key: 'title' },
+      { label: 'Issuer', key: 'issuer' },
+      { label: 'Status', key: 'status' },
+      { label: 'Updated', key: 'updatedAt' },
+    ],
+    fields: [
+      { label: 'Title', name: 'title', required: true },
+      { label: 'Issuer', name: 'issuer' },
+      { label: 'Description', name: 'description', type: 'textarea', full: true },
+      { label: 'Date', name: 'date', type: 'date' },
+      { label: 'Status', name: 'status', type: 'select', options: ['DRAFT', 'PUBLISHED', 'ARCHIVED'] },
+      { label: 'Sort order', name: 'sortOrder', type: 'number', min: 0 },
+    ],
+    renderRow: (row) => h('tr', { key: row.id },
+      h('td', {}, h('div', { class: 'title-cell' }, row.title)),
+      h('td', {}, row.issuer || '—'),
+      h('td', {}, statusPill(row.status)),
+      h('td', { class: 'sub-cell' }, formatRelative(row.updatedAt)),
+      h('td', {}, rowActions(row, 'recognition')),
+    ),
+  },
   skills: {
     label: 'Skill',
     plural: 'Skills',
@@ -180,18 +207,21 @@ const LIST_CONFIG = {
       { label: 'Name', key: 'name' },
       { label: 'Category', key: 'category' },
       { label: 'Proficiency', key: 'proficiency' },
+      { label: 'Status', key: 'status' },
       { label: 'Updated', key: 'updatedAt' },
     ],
     fields: [
       { label: 'Name', name: 'name', required: true },
       { label: 'Category', name: 'category', required: true },
       { label: 'Proficiency', name: 'proficiency', type: 'number', min: 0, max: 100 },
+      { label: 'Status', name: 'status', type: 'select', options: ['DRAFT', 'PUBLISHED', 'ARCHIVED'] },
       { label: 'Sort order', name: 'sortOrder', type: 'number', min: 0 },
     ],
     renderRow: (row) => h('tr', { key: row.id },
       h('td', {}, h('div', { class: 'title-cell' }, row.name)),
       h('td', {}, row.category),
       h('td', {}, row.proficiency == null ? '—' : `${row.proficiency}%`),
+      h('td', {}, statusPill(row.status)),
       h('td', { class: 'sub-cell' }, formatRelative(row.updatedAt)),
       h('td', {}, rowActions(row, 'skills')),
     ),
@@ -417,6 +447,7 @@ const routes = {
   '/admin/experience': { title: 'Experience', render: () => renderList('experience'), breadcrumb: ['Experience'] },
   '/admin/leadership': { title: 'Leadership', render: () => renderList('leadership'), breadcrumb: ['Leadership'] },
   '/admin/certifications': { title: 'Certifications', render: () => renderList('certifications'), breadcrumb: ['Certifications'] },
+  '/admin/recognition': { title: 'Recognition', render: () => renderList('recognition'), breadcrumb: ['Recognition'] },
   '/admin/skills': { title: 'Skills', render: () => renderList('skills'), breadcrumb: ['Skills'] },
   '/admin/media': { title: 'Media Library', render: renderMedia, breadcrumb: ['Media Library'] },
   '/admin/messages': { title: 'Messages', render: renderMessages, breadcrumb: ['Messages'] },
@@ -526,7 +557,9 @@ function readForm(form, fields) {
     const input = form.elements[f.name];
     if (!input) continue;
     const raw = input.value.trim();
-    if (f.type === 'number') {
+    if (f.name === 'technologies') {
+      body[f.name] = raw === '' ? [] : raw.split(',').map((t) => t.trim()).filter(Boolean);
+    } else if (f.type === 'number') {
       body[f.name] = raw === '' ? (f.optional ? undefined : 0) : Number(raw);
     } else if (f.type === 'select' && (raw === 'true' || raw === 'false')) {
       body[f.name] = raw === 'true';
@@ -605,6 +638,7 @@ function normalizeValue(value, type) {
   if (value === null || value === undefined) return '';
   if (type === 'date') return String(value).slice(0, 10);
   if (type === 'select' && (value === true || value === false)) return String(value);
+  if (Array.isArray(value)) return value.join(', ');
   return value;
 }
 

@@ -12,6 +12,7 @@ const projectSelect = {
   label: true,
   summary: true,
   detail: true,
+  technologies: true,
   repoUrl: true,
   demoUrl: true,
   featured: true,
@@ -139,10 +140,48 @@ router.get(
 router.get(
   '/skills',
   asyncHandler(async (_req, res) => {
-    // Skills have no draft/archive status in this release; all skills are public.
     const data = await db.skill.findMany({
-      select: { category: true, name: true, proficiency: true, sortOrder: true },
+      where: { status: 'PUBLISHED' },
+      select: { category: true, name: true, proficiency: true, status: true, sortOrder: true },
       orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
+    });
+    res.json({ ok: true, data });
+  })
+);
+
+router.get(
+  '/leadership',
+  asyncHandler(async (_req, res) => {
+    const data = await db.leadershipPosition.findMany({
+      where: { status: 'PUBLISHED' },
+      select: {
+        organization: true,
+        position: true,
+        startDate: true,
+        endDate: true,
+        description: true,
+        sortOrder: true,
+      },
+      orderBy: [{ sortOrder: 'asc' }, { startDate: 'desc' }, { organization: 'asc' }],
+    });
+    res.json({ ok: true, data });
+  })
+);
+
+router.get(
+  '/recognition',
+  asyncHandler(async (_req, res) => {
+    const data = await db.recognition.findMany({
+      where: { status: 'PUBLISHED' },
+      select: {
+        title: true,
+        issuer: true,
+        description: true,
+        date: true,
+        sortOrder: true,
+        image: { select: { url: true, alt: true } },
+      },
+      orderBy: [{ sortOrder: 'asc' }, { date: 'desc' }, { title: 'asc' }],
     });
     res.json({ ok: true, data });
   })

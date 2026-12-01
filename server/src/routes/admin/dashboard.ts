@@ -26,6 +26,7 @@ router.get(
       experienceTotal,
       leadershipTotal,
       certificationsTotal,
+      recognitionsTotal,
       skillsTotal,
       skillCategories,
       mediaTotal,
@@ -45,6 +46,7 @@ router.get(
       db.professionalExperience.count(),
       db.leadershipPosition.count(),
       db.certification.count(),
+      db.recognition.count(),
       db.skill.count(),
       db.skill.findMany({ select: { category: true }, distinct: ['category'] }).then((rows: any[]) => rows.length),
       db.mediaAsset.count(),
@@ -68,6 +70,7 @@ router.get(
           experience: { total: experienceTotal },
           leadership: { total: leadershipTotal },
           certifications: { total: certificationsTotal },
+          recognitions: { total: recognitionsTotal },
           skills: { total: skillsTotal, categories: skillCategories },
           media: { total: mediaTotal },
           messages: { total: messagesTotal, unread: messagesNew },
@@ -109,12 +112,13 @@ router.get(
   asyncHandler(async (req, res) => {
     const q = (req.query as unknown as { q: string }).q;
     const contains = { contains: q, mode: 'insensitive' as const };
-    const [projects, education, experience, leadership, certifications, skills, messages] = await Promise.all([
+    const [projects, education, experience, leadership, certifications, recognitions, skills, messages] = await Promise.all([
       db.project.findMany({ where: { OR: [{ name: contains }, { slug: contains }] }, take: 10, select: { id: true, name: true, slug: true, status: true } }),
       db.education.findMany({ where: { OR: [{ institution: contains }, { degree: contains }] }, take: 10, select: { id: true, institution: true, degree: true } }),
       db.professionalExperience.findMany({ where: { OR: [{ company: contains }, { role: contains }] }, take: 10, select: { id: true, company: true, role: true } }),
       db.leadershipPosition.findMany({ where: { OR: [{ organization: contains }, { position: contains }] }, take: 10, select: { id: true, organization: true, position: true } }),
       db.certification.findMany({ where: { OR: [{ title: contains }, { issuer: contains }] }, take: 10, select: { id: true, title: true, issuer: true } }),
+      db.recognition.findMany({ where: { OR: [{ title: contains }, { issuer: contains }] }, take: 10, select: { id: true, title: true, issuer: true } }),
       db.skill.findMany({ where: { OR: [{ name: contains }, { category: contains }] }, take: 10, select: { id: true, name: true, category: true } }),
       db.contactMessage.findMany({ where: { OR: [{ name: contains }, { subject: contains }] }, take: 10, select: { id: true, name: true, subject: true, status: true } }),
     ]);
@@ -126,9 +130,10 @@ router.get(
         experience,
         leadership,
         certifications,
+        recognitions,
         skills,
         messages,
-        total: projects.length + education.length + experience.length + leadership.length + certifications.length + skills.length + messages.length,
+        total: projects.length + education.length + experience.length + leadership.length + certifications.length + recognitions.length + skills.length + messages.length,
       },
     });
   })

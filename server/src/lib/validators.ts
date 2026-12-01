@@ -59,6 +59,7 @@ export const projectSchema = z.object({
   label: optionalString,
   summary: optionalString,
   detail: optionalString,
+  technologies: z.array(z.string().trim().min(1).max(100)).default([]),
   repoUrl: optionalUrl,
   demoUrl: optionalUrl,
   status: ContentStatusSchema.default('DRAFT'),
@@ -113,11 +114,23 @@ export const certificationSchema = z.object({
   sortOrder: z.number().int().min(0).default(0),
 });
 
+// Recognition
+export const recognitionSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  issuer: optionalString,
+  description: optionalString,
+  date: z.string().datetime().optional().or(z.literal('').transform(() => undefined)),
+  imageId: z.string().cuid().optional(),
+  status: ContentStatusSchema.default('DRAFT'),
+  sortOrder: z.number().int().min(0).default(0),
+});
+
 // Skill
 export const skillSchema = z.object({
   category: z.string().trim().min(1).max(100),
   name: z.string().trim().min(1).max(200),
   proficiency: z.number().int().min(0).max(100).optional(),
+  status: ContentStatusSchema.default('DRAFT'),
   sortOrder: z.number().int().min(0).default(0),
 });
 
