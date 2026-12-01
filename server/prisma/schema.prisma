@@ -83,6 +83,10 @@ model Project {
   label         String?
   summary       String?
   detail        String?
+  // technologies is a PostgreSQL text[] used for project tags/stack.
+  // A GIN index on this column is managed manually via migration 0003_milestone2_schema
+  // because Prisma does not support GIN indexes natively.
+  // prisma migrate diff will report this GIN index as unmanaged drift — this is intentional.
   technologies  String[]    @default([])
   repoUrl       String?
   demoUrl       String?

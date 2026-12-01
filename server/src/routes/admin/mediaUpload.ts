@@ -1,29 +1,46 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import multer from 'multer';
 import { asyncHandler, AppError } from '../../middleware/error';
 import { requireAdmin, AuthenticatedRequest } from '../../middleware/auth';
 import { auditLog } from '../../lib/audit';
-import { uploadFile, deleteFile, isStorageConfigured, validateFile, isValidObjectKey } from '../../lib/storage';
+import {
+  uploadFile,
+  deleteFile,
+  isStorageConfigured,
+  validateFile,
+  isValidObjectKey,
+} from '../../lib/storage';
 import { db } from '../../config/db';
 
 const router = Router();
 
-// Memory storage — files are streamed directly to R2, never written to Render's ephemeral disk.
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
-  fileFilter: (_req, file, cb) => {
-    try {
-      validateFile(file);
-      cb(null, true);
-    } catch (error) {
-      cb(new Error(error instanceof Error ? error.message : 'Invalid file'));
-    }
-  },
-});
+// Multer 2.x is ESM-only. Lazily initialize the instance on first use so this
+// CJS module can load it via dynamic import without converting the project to ESM.
+type MulterInstance = any;
+
+let uploadInstance: MulterInstance | null = null;
+
+async function getUploadInstance(): Promise<MulterInstance> {
+  if (!uploadInstance) {
+    const multerModule = await import('multer');
+    const multer = multerModule.default;
+    uploadInstance = multer({
+      storage: multer.memoryStorage(),
+      limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+      fileFilter: (_req, file, cb) => {
+        try {
+          validateFile(file);
+          cb(null, true);
+        } catch (error) {
+          cb(new Error(error instanceof Error ? error.message : 'Invalid file'));
+        }
+      },
+    });
+  }
+  return uploadInstance;
+}
 
 // Multer augments Express.Request with `file`.
-type MulterRequest = Request & { file?: Express.Multer.File };
+type MulterRequest = Request & { file?: { mimetype?: string; originalname?: string; size?: number; buffer: Buffer } };
 
 function asAdminReq(req: Request): AuthenticatedRequest {
   return req as unknown as AuthenticatedRequest;
@@ -36,11 +53,21 @@ function asAdminReq(req: Request): AuthenticatedRequest {
 router.post(
   '/upload',
   requireAdmin,
-  upload.single('file'),
   asyncHandler(async (req: Request, res: Response, _next: NextFunction) => {
     if (!isStorageConfigured()) {
       throw new AppError('Media storage is not configured on the server', 503);
     }
+
+    const upload = await getUploadInstance();
+
+    // Manually invoke multer.single('file') middleware since multer 2.x is
+    // loaded asynchronously via dynamic import.
+    await new Promise<void>((resolve, reject) => {
+      upload.single('file')(req as any, res as any, (err: unknown) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
 
     const multerReq = req as unknown as MulterRequest;
     const file = multerReq.file;
@@ -48,10 +75,16 @@ router.post(
       throw new AppError('No file provided', 400);
     }
 
+    const altText = (req.body as unknown as { alt?: string })?.alt;
+    if (altText !== undefined && altText.length > 500) {
+      throw new AppError('Alt text must be 500 characters or fewer', 400);
+    }
+
     const uploaded = await uploadFile(file.buffer, {
       mimetype: file.mimetype,
       originalname: file.originalname,
       size: file.size,
+      alt: altText,
     });
 
     const adminReq = asAdminReq(req);
@@ -62,6 +95,7 @@ router.post(
         mimeType: uploaded.mimeType,
         size: uploaded.size,
         url: uploaded.url,
+        alt: uploaded.alt ?? altText,
         uploadedBy: adminReq.admin?.id,
       },
     });
@@ -71,7 +105,13 @@ router.post(
       action: 'CREATE',
       entity: 'MediaAsset',
       entityId: mediaAsset.id,
-      metadata: { filename: mediaAsset.filename, mimeType: mediaAsset.mimeType, size: mediaAsset.size, url: mediaAsset.url },
+      metadata: {
+        filename: mediaAsset.filename,
+        mimeType: mediaAsset.mimeType,
+        size: mediaAsset.size,
+        url: mediaAsset.url,
+        alt: mediaAsset.alt,
+      },
     });
 
     res.status(201).json({
@@ -83,6 +123,7 @@ router.post(
         mimeType: mediaAsset.mimeType,
         size: mediaAsset.size,
         url: mediaAsset.url,
+        alt: mediaAsset.alt,
         uploadedBy: mediaAsset.uploadedBy,
         createdAt: mediaAsset.createdAt,
       },
@@ -90,8 +131,9 @@ router.post(
   })
 );
 
-// DELETE /api/admin/media/:id — deletes the MediaAsset record and the stored object.
-// Only objects under the uploads/ prefix can be deleted; arbitrary object keys are rejected.
+// DELETE /api/admin/media/:id — deletes the stored object first, then the
+// MediaAsset database record. If R2 object deletion fails, the database record
+// is NOT deleted, preserving consistency and allowing retry.
 router.delete(
   '/:id',
   requireAdmin,
@@ -111,23 +153,21 @@ router.delete(
         if (isValidObjectKey(candidateKey)) {
           objectKey = candidateKey;
         } else {
-          throw new Error(`Unsafe object key in media asset ${id}: ${candidateKey}`);
+          throw new AppError(`Unsafe object key in media asset ${id}: ${candidateKey}`, 400);
         }
       }
     } catch (error) {
-      // Log but do not block DB deletion if key parsing fails.
-      console.error(`Failed to resolve storage key for media asset ${id}:`, error);
+      if (error instanceof AppError) throw error;
+      throw new AppError(`Failed to resolve storage key for media asset ${id}`, 500);
     }
 
     if (objectKey) {
-      try {
-        await deleteFile(objectKey);
-      } catch (error) {
-        // Log but do not block DB deletion if storage cleanup fails.
-        console.error(`Failed to delete object ${objectKey} from storage:`, error);
-      }
+      // Delete the stored object first. If this fails, do NOT delete the
+      // database record — the administrator can retry the operation.
+      await deleteFile(objectKey);
     }
 
+    // Only delete the database record after successful storage cleanup.
     await db.mediaAsset.delete({ where: { id } });
 
     const adminReq = asAdminReq(req);

@@ -187,6 +187,7 @@ const LIST_CONFIG = {
     fields: [
       { label: 'Title', name: 'title', required: true },
       { label: 'Issuer', name: 'issuer' },
+      { label: 'Image (Media Asset ID)', name: 'imageId', hint: 'ID of an uploaded media asset from the Media Library.' },
       { label: 'Description', name: 'description', type: 'textarea', full: true },
       { label: 'Date', name: 'date', type: 'date' },
       { label: 'Status', name: 'status', type: 'select', options: ['DRAFT', 'PUBLISHED', 'ARCHIVED'] },
@@ -881,7 +882,7 @@ async function renderMedia() {
         : h('div', { class: 'media-placeholder' }, icon('media')),
       h('div', { class: 'media-meta' },
         h('div', { class: 'media-filename' }, item.filename),
-        h('div', { class: 'media-details' }, `${item.mimeType || '—'} · ${sizeKB}`),
+        h('div', { class: 'media-details' }, `${item.mimeType || '—'} · ${sizeKB}` + (item.alt ? ` · Alt: ${item.alt}` : '')),
       ),
       h('div', { class: 'media-actions' },
         h('button', {
@@ -971,6 +972,8 @@ async function renderMedia() {
       try {
         const formData = new FormData();
         formData.append('file', file);
+        const altValue = form.elements.alt.value.trim();
+        if (altValue) formData.append('alt', altValue);
         const csrfToken = getCsrfToken();
         const res = await fetch('/api/admin/media/upload', {
           method: 'POST',

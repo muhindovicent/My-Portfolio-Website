@@ -75,6 +75,7 @@ export interface UploadedFileInfo {
   originalName: string | undefined;
   mimeType: string | undefined;
   size: number | undefined;
+  alt: string | undefined;
   url: string;
 }
 
@@ -160,7 +161,7 @@ export function isValidObjectKey(key: string): boolean {
   return segments.every((seg) => seg !== '' && seg !== '.' && seg !== '..');
 }
 
-export async function uploadFile(buffer: Buffer, info: { mimetype?: string | undefined; originalname?: string | undefined; size?: number | undefined }): Promise<UploadedFileInfo> {
+export async function uploadFile(buffer: Buffer, info: { mimetype?: string | undefined; originalname?: string | undefined; size?: number | undefined; alt?: string | undefined }): Promise<UploadedFileInfo> {
   const storageConfig = getStorageConfig();
   validateFile(info);
 
@@ -186,6 +187,7 @@ export async function uploadFile(buffer: Buffer, info: { mimetype?: string | und
     originalName: info.originalname,
     mimeType: info.mimetype,
     size: info.size,
+    alt: info.alt,
     url,
   };
 }
