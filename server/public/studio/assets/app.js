@@ -573,15 +573,66 @@ function readForm(form, fields) {
   return body;
 }
 
+async function renderMediaPicker(field, selectedId = null) {
+  let media = [];
+  try {
+    const response = await api.list('media', { page: 1, limit: 100 });
+    media = response.data || [];
+  } catch {
+    /* media list unavailable; picker shows empty state */
+  }
+
+  const container = h('div', { class: 'field' },
+    h('label', { for: `picker-${field.name}` }, field.label),
+    field.hint ? h('span', { class: 'hint' }, field.hint) : null,
+    h('input', { type: 'hidden', name: field.name, value: selectedId || '' }),
+    h('div', { class: 'media-picker-grid' }, media.map((item) => {
+      const isSelected = item.id === selectedId;
+      const isImage = (item.mimeType || '').startsWith('image/');
+      return h('button', {
+        type: 'button',
+        class: `media-picker-item${isSelected ? ' selected' : ''}`,
+        'aria-pressed': isSelected,
+        onclick: () => {
+          container.querySelectorAll('.media-picker-item').forEach((b) => b.classList.remove('selected'));
+          b.classList.add('selected');
+          container.querySelector(`input[name="${field.name}"]`).value = item.id;
+        },
+      },
+        isImage
+          ? h('img', { src: item.url, alt: item.filename, loading: 'lazy' })
+          : h('div', { class: 'media-picker-placeholder' }, icon('media')),
+        h('div', { class: 'media-picker-filename' }, item.filename),
+      );
+    })),
+  );
+
+  // Show empty state when no media exists
+  if (!media.length) {
+    container.querySelector('.media-picker-grid').append(
+      h('div', { class: 'media-picker-empty' }, 'No media uploaded yet. Use Media Library to upload files first.'),
+    );
+  }
+
+  return container;
+}
+
 async function openEditor(resource, row = null) {
   const config = LIST_CONFIG[resource];
   const fields = config.fields;
-  const form = h('form', { class: 'form-grid', novalidate: '' },
-    fields.map((f) => field({
+
+  // Build field elements, using a visual media picker for Recognition imageId.
+  const fieldElements = await Promise.all(fields.map(async (f) => {
+    if (resource === 'recognition' && f.name === 'imageId') {
+      return renderMediaPicker(f, row ? row.imageId : null);
+    }
+    return field({
       ...f,
       value: row ? normalizeValue(row[f.name], f.type) : defaultFieldValue(f),
-    })),
-  );
+    });
+  }));
+
+  const form = h('form', { class: 'form-grid', novalidate: '' }, fieldElements);
 
   let closeEditor = () => {};
   const { close } = modal({

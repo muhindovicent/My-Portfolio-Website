@@ -87,18 +87,37 @@ router.post(
       alt: altText,
     });
 
+    let mediaAsset;
+    try {
+      const adminReq = asAdminReq(req);
+      mediaAsset = await db.mediaAsset.create({
+        data: {
+          filename: uploaded.filename,
+          originalName: uploaded.originalName,
+          mimeType: uploaded.mimeType,
+          size: uploaded.size,
+          url: uploaded.url,
+          alt: uploaded.alt ?? altText,
+          uploadedBy: adminReq.admin?.id,
+        },
+      });
+    } catch (error) {
+      // Compensating cleanup: R2 object was uploaded successfully but the
+      // database record could not be created. Attempt to delete the orphaned
+      // object from storage to prevent resource leakage.
+      try {
+        await deleteFile(uploaded.key);
+      } catch (cleanupError) {
+        // Log the orphaned key with sufficient context for reconciliation.
+        // Do not expose credentials or sensitive information.
+        console.error(
+          `Orphaned R2 object after failed MediaAsset creation: key=${uploaded.key}, bucket=${process.env.R2_BUCKET_NAME || 'unknown'}, filename=${uploaded.filename}`,
+        );
+      }
+      throw error;
+    }
+
     const adminReq = asAdminReq(req);
-    const mediaAsset = await db.mediaAsset.create({
-      data: {
-        filename: uploaded.filename,
-        originalName: uploaded.originalName,
-        mimeType: uploaded.mimeType,
-        size: uploaded.size,
-        url: uploaded.url,
-        alt: uploaded.alt ?? altText,
-        uploadedBy: adminReq.admin?.id,
-      },
-    });
 
     await auditLog({
       req: adminReq,
