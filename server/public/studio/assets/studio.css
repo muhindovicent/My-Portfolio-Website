@@ -497,6 +497,10 @@ html[data-theme="dark"] #theme-toggle .icon-moon { display: block; }
 .media-picker-filename { font-size: 11px; color: var(--text-muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .media-picker-empty { grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: var(--space-4); font-size: 13px; }
 
+.media-picker-preview { margin-top: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); display: none; }
+.media-picker-preview-label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: var(--space-2); }
+.media-picker-preview-image { display: flex; align-items: center; gap: var(--space-2); }
+
 .security-row { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) 0; border-bottom: 1px solid var(--border); }
 .security-row:last-child { border-bottom: 0; }
 .security-row .security-copy { flex: 1; min-width: 0; }

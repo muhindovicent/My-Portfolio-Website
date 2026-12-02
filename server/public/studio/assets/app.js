@@ -582,28 +582,71 @@ async function renderMediaPicker(field, selectedId = null) {
     /* media list unavailable; picker shows empty state */
   }
 
+  const selectedMedia = media.find((item) => item.id === selectedId);
+
+  const hiddenInput = h('input', { type: 'hidden', name: field.name, value: selectedId || '' });
+
+  const preview = h('div', { class: 'media-picker-preview', style: 'margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);display:none' },
+    h('div', { class: 'media-picker-preview-label' }, 'Selected image:'),
+    h('div', { class: 'media-picker-preview-image' },
+      selectedMedia && (selectedMedia.mimeType || '').startsWith('image/')
+        ? h('img', { src: selectedMedia.url, alt: selectedMedia.filename, style: 'max-width:160px;max-height:120px;object-fit:cover;display:block;margin-right:8px' })
+        : h('div', { class: 'media-picker-placeholder' }, icon('media')),
+      selectedMedia ? h('span', {}, selectedMedia.filename) : null,
+    ),
+    h('button', {
+      type: 'button',
+      class: 'button small ghost',
+      style: 'margin-top:8px',
+      onclick: () => {
+        hiddenInput.value = '';
+        preview.style.display = 'none';
+        container.querySelectorAll('.media-picker-item').forEach((btn) => {
+          btn.classList.remove('selected');
+          btn.setAttribute('aria-pressed', 'false');
+        });
+      },
+    }, 'Clear selection'),
+  );
+
   const container = h('div', { class: 'field' },
     h('label', { for: `picker-${field.name}` }, field.label),
     field.hint ? h('span', { class: 'hint' }, field.hint) : null,
-    h('input', { type: 'hidden', name: field.name, value: selectedId || '' }),
+    hiddenInput,
+    preview,
     h('div', { class: 'media-picker-grid' }, media.map((item) => {
       const isSelected = item.id === selectedId;
       const isImage = (item.mimeType || '').startsWith('image/');
-      return h('button', {
+      const btn = h('button', {
         type: 'button',
         class: `media-picker-item${isSelected ? ' selected' : ''}`,
         'aria-pressed': isSelected,
-        onclick: () => {
-          container.querySelectorAll('.media-picker-item').forEach((b) => b.classList.remove('selected'));
-          b.classList.add('selected');
-          container.querySelector(`input[name="${field.name}"]`).value = item.id;
-        },
       },
         isImage
           ? h('img', { src: item.url, alt: item.filename, loading: 'lazy' })
           : h('div', { class: 'media-picker-placeholder' }, icon('media')),
         h('div', { class: 'media-picker-filename' }, item.filename),
       );
+      btn.addEventListener('click', () => {
+        container.querySelectorAll('.media-picker-item').forEach((btn2) => {
+          btn2.classList.remove('selected');
+          btn2.setAttribute('aria-pressed', 'false');
+        });
+        btn.classList.add('selected');
+        btn.setAttribute('aria-pressed', 'true');
+        hiddenInput.value = item.id;
+        const sel = media.find((m) => m.id === item.id);
+        const previewImg = preview.querySelector('.media-picker-preview-image');
+        clear(previewImg);
+        if (sel && (sel.mimeType || '').startsWith('image/')) {
+          previewImg.append(h('img', { src: sel.url, alt: sel.filename, style: 'max-width:160px;max-height:120px;object-fit:cover;display:block;margin-right:8px' }));
+        } else {
+          previewImg.append(h('div', { class: 'media-picker-placeholder' }, icon('media')));
+        }
+        previewImg.append(h('span', {}, sel ? sel.filename : ''));
+        preview.style.display = 'block';
+      });
+      return btn;
     })),
   );
 
@@ -612,6 +655,11 @@ async function renderMediaPicker(field, selectedId = null) {
     container.querySelector('.media-picker-grid').append(
       h('div', { class: 'media-picker-empty' }, 'No media uploaded yet. Use Media Library to upload files first.'),
     );
+  }
+
+  // Show preview if an image is already selected
+  if (selectedMedia) {
+    preview.style.display = 'block';
   }
 
   return container;
