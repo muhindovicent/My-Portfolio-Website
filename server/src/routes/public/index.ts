@@ -236,7 +236,7 @@ router.get(
     const query = listQuerySchema.parse(req.query);
     const data = await db.skill.findMany({
       where: { status: PUBLISHED },
-      select: { category: true, name: true, proficiency: true, status: true, sortOrder: true },
+      select: { id: true, category: true, name: true, proficiency: true, status: true, sortOrder: true },
       orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
       skip: (query.page - 1) * query.limit,
       take: query.limit,
