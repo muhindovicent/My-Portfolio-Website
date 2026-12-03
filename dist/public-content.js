@@ -389,8 +389,13 @@
       renderList(cont, data || [], () => 'No experience published yet.', (item, c) => {
         const article = create('article', { 'class': 'experience-item' });
         const div = create('div');
-        create('p', { 'class': 'eyebrow' }, [(item.startDate || '') + ' · ' + (item.company || '')]);
+        const eyebrow = create('p', { 'class': 'eyebrow' }, [(item.startDate || '') + ' · ' + (item.company || '')]);
+        div.appendChild(eyebrow);
         div.appendChild(create('h2', {}, [item.role]));
+        if (item.current) {
+          const badge = create('span', { 'class': 'badge current' }, ['Current']);
+          div.appendChild(badge);
+        }
         if (item.location) div.appendChild(create('p', {}, [item.location]));
         if (item.description) div.appendChild(create('p', {}, [item.description]));
         article.appendChild(div);
@@ -407,7 +412,8 @@
       renderList(cont, data || [], () => 'No education published yet.', (item, c) => {
         const article = create('article', { 'class': 'education-item' });
         const div = create('div');
-        create('p', { 'class': 'eyebrow' }, [(item.startDate || '') + ' · ' + (item.institution || '')]);
+        const eyebrow = create('p', { 'class': 'eyebrow' }, [(item.startDate || '') + ' · ' + (item.institution || '')]);
+        div.appendChild(eyebrow);
         div.appendChild(create('h2', {}, [item.degree]));
         if (item.fieldOfStudy) div.appendChild(create('p', {}, [item.fieldOfStudy]));
         article.appendChild(div);
@@ -424,17 +430,18 @@
       renderList(cont, data || [], () => 'No certifications published yet.', (item, c) => {
         const article = create('article', { 'class': 'credential' });
         const div = create('div');
-        create('p', { 'class': 'eyebrow' }, [(item.date || '') + ' · ' + (item.issuer || '')]);
+        const eyebrow = create('p', { 'class': 'eyebrow' }, [(item.date || '') + ' · ' + (item.issuer || '')]);
+        div.appendChild(eyebrow);
         div.appendChild(create('h2', {}, [item.title]));
         if (item.description) div.appendChild(create('p', {}, [item.description]));
-        if (item.image) {
-          const link = create('a', { href: item.image.url, target: '_blank', rel: 'noopener' }, ['View certificate ↗']);
+        if (item.mediaAsset) {
+          const link = create('a', { href: item.mediaAsset.url, target: '_blank', rel: 'noopener' }, ['View certificate ↗']);
           link.className = 'text-link';
           div.appendChild(link);
-          const imgLink = create('a', { href: item.image.url, target: '_blank', rel: 'noopener' });
+          const imgLink = create('a', { href: item.mediaAsset.url, target: '_blank', rel: 'noopener' });
           imgLink.appendChild(create('img', {
-            src: item.image.url,
-            alt: item.image.alt || item.title + ' certificate',
+            src: item.mediaAsset.url,
+            alt: item.mediaAsset.alt || item.title + ' certificate',
             loading: 'lazy'
           }));
           article.appendChild(div);
@@ -455,7 +462,8 @@
       renderList(cont, data || [], () => 'No recognition published yet.', (item, c) => {
         const article = create('article', { 'class': 'credential' });
         const div = create('div');
-        create('p', { 'class': 'eyebrow' }, [(item.date || '') + ' · ' + (item.issuer || '')]);
+        const eyebrow = create('p', { 'class': 'eyebrow' }, [(item.date || '') + ' · ' + (item.issuer || '')]);
+        div.appendChild(eyebrow);
         div.appendChild(create('h2', {}, [item.title]));
         if (item.description) div.appendChild(create('p', {}, [item.description]));
         if (item.image) {
@@ -486,7 +494,8 @@
       renderList(cont, data || [], () => 'No leadership roles published yet.', (item, c) => {
         const article = create('article', { 'class': 'leadership-item' });
         const div = create('div');
-        create('p', { 'class': 'eyebrow' }, [(item.startDate || '') + ' · ' + (item.organization || '')]);
+        const eyebrow = create('p', { 'class': 'eyebrow' }, [(item.startDate || '') + ' · ' + (item.organization || '')]);
+        div.appendChild(eyebrow);
         div.appendChild(create('h2', {}, [item.position]));
         if (item.description) div.appendChild(create('p', {}, [item.description]));
         article.appendChild(div);
