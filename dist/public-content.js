@@ -122,6 +122,16 @@
     }
   }
 
+  function isValidUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    try {
+      const u = new URL(url);
+      return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch (e) {
+      return false;
+    }
+  }
+
   function slugClass(slug) {
     return 'project-art--' + String(slug == null ? '' : slug).replace(/[^a-z0-9-]/gi, '-');
   }
@@ -171,15 +181,17 @@
       setAttr(img, 'alt', project.mediaAsset.alt || project.name);
       img.removeAttribute('hidden');
     }
-    const repo = qs('[data-field="project.repoUrl"]', container);
-    if (repo && project.repoUrl) {
-      setAttr(repo, 'href', project.repoUrl);
-      repo.removeAttribute('hidden');
-    }
-    const demo = qs('[data-field="project.demoUrl"]', container);
-    if (demo && project.demoUrl) {
-      setAttr(demo, 'href', project.demoUrl);
-      demo.removeAttribute('hidden');
+    const links = qs('[data-project-links]', container);
+    if (links) {
+      while (links.firstChild) links.removeChild(links.firstChild);
+      if (project.repoUrl && isValidUrl(project.repoUrl)) {
+        const repo = create('a', { 'class': 'pill', href: project.repoUrl, target: '_blank', rel: 'noopener' }, ['View source ↗']);
+        links.appendChild(repo);
+      }
+      if (project.demoUrl && isValidUrl(project.demoUrl)) {
+        const demo = create('a', { 'class': 'pill', href: project.demoUrl, target: '_blank', rel: 'noopener' }, ['Live staging ↗']);
+        links.appendChild(demo);
+      }
     }
     container.removeAttribute('hidden');
   }

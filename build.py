@@ -63,11 +63,9 @@ page('/', 'Portfolio', f"""
 page('/work/', 'Work', f'<section class="wrap inner"><h1>Selected work</h1><p class="lead">Explore my web projects and the problems they address.</p><div data-list="projects" class="list"><p class="content-loading">Loading projects…</p></div></section>', page_name='work')
 
 for slug, name, label, summary, detail, repo, demo in projects:
-    source_link = ''
-    demo_link = f'<a class="pill" href="{demo}">Live staging ↗</a>' if demo else ''
     page(f'/work/{slug}/', name, f'''<article class="wrap inner case" data-project-container data-project-slug="{slug}"><a href="/work/">← All work</a>
 <p class="eyebrow" data-project-label data-field="project.label">{label}</p><h1 data-project-name data-field="project.name">{name}</h1><p class="lead" data-project-summary data-field="project.summary">{summary}</p>
-<div class="actions" data-project-links>{source_link}{demo_link}</div>
+<div class="actions" data-project-links></div>
 <section class="case-body"><h2>Project overview</h2><p data-field="project.detail">{detail}</p></section>
 <p class="content-status" data-project-status role="status" hidden></p></article>''', page_name='project')
 
