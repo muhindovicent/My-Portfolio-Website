@@ -159,7 +159,8 @@
 
   function renderProjectDetail(project, container) {
     if (!container) return;
-    while (container.firstChild) container.removeChild(container.firstChild);
+    // Do not clear the container before locating child fields;
+    // the container holds the [data-field="project.*"] targets.
     setText(qs('[data-field="project.name"]', container), project.name);
     setText(qs('[data-field="project.label"]', container), project.label);
     setText(qs('[data-field="project.summary"]', container), project.summary);
@@ -355,7 +356,18 @@
     pending.push(fetchJson('/projects', { cacheKey: 'projects:all' }).then(({ data, error }) => {
       if (!cont) return;
       if (error) {
-        sectionState(cont, 'error', 'Unable to load projects right now.');
+        // Deliberate fallback: show any previously cached data, clearly marked as stale.
+        let stale = null;
+        try { stale = cache.get('projects:all'); } catch (e) {}
+        if (stale && stale.value && stale.value.length > 0) {
+          renderList(cont, stale.value, () => 'No projects published yet.', renderProjectRow);
+          const note = document.createElement('p');
+          note.className = 'content-cached';
+          note.textContent = 'Showing cached project data (may be stale). Live content is temporarily unavailable.';
+          cont.appendChild(note);
+          return;
+        }
+        sectionState(cont, 'error', 'Unable to load projects right now. Please try again later.');
         return;
       }
       renderList(cont, data || [], () => 'No projects published yet.', renderProjectRow);
@@ -365,7 +377,7 @@
   if (page === 'project' && !remoteDetail) {
     const match = window.location.pathname.match(/\/work\/([^\/]+)\/?/);
     if (match) {
-      const cont = qs('[data-section="project-detail"]') || qs('main');
+      const cont = qs('[data-project-container]') || qs('main');
       pending.push(fetchJson('/projects/' + encodeURIComponent(match[1]), { cacheKey: 'project:' + match[1] }).then(({ data, error }) => {
         if (!cont) return;
         if (error) {
@@ -524,7 +536,8 @@
         const section = create('section');
         section.classList.add('reveal');
         section.style.setProperty('--delay', (ci % 2) * 80 + 'ms');
-        create('h3', {}, [cat]);
+        const heading = create('h3', {}, [cat]);
+        section.appendChild(heading);
         const ul = create('ul');
         grouped[cat].forEach((skill, si) => {
           ul.appendChild(create('li', {}, [skill.name]));

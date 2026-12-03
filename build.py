@@ -48,7 +48,7 @@ def page(path, title, body, page_name=None):
 
 page('/', 'Portfolio', f"""
 <section class="hero">
-<div class="hero-copy"><p class="intro" data-field="profile.name">Hello, I’m Vicent.</p><h1>SOFTWARE<br><em>& Full-Stack</em><br>DEVELOPER</h1><p class="hero-description" data-field="profile.bio">Thoughtful interfaces.<br>Connected systems.<br>Built with purpose.</p><a class="pill" href="/work/">Explore my work <span>↗</span></a></div>
+<div class="hero-copy"><p class="intro">Hello, I’m Vicent.</p><h1>SOFTWARE<br><em>& Full-Stack</em><br>DEVELOPER</h1><p class="hero-description">Thoughtful interfaces.<br>Connected systems.<br>Built with purpose.</p><a class="pill" href="/work/">Explore my work <span>↗</span></a></div>
 <figure class="hero-art"><img src="/images/01-259171.jpg" alt="Muhindo Vicent" fetchpriority="high" data-field="profile.avatar"><figcaption data-field="profile.location">Muhindo Vicent · Uganda</figcaption></figure>
 <aside class="hero-aside"><div><strong data-field="profile.location">Uganda</strong><span>Based in East Africa</span></div><a href="/work/"><strong>Web</strong><span>Selected projects</span></a><a href="/experience/"><strong>Beyond code</strong><span>Experience & credentials</span></a><a data-field="profile.social.github" href="{github}"><strong>GitHub ↗</strong><span>Explore my work</span></a></aside>
 </section>
@@ -65,16 +65,16 @@ page('/work/', 'Work', f'<section class="wrap inner"><h1>Selected work</h1><p cl
 for slug, name, label, summary, detail, repo, demo in projects:
     source_link = ''
     demo_link = f'<a class="pill" href="{demo}">Live staging ↗</a>' if demo else ''
-    page(f'/work/{slug}/', name, f'''<article class="wrap inner case" data-project-detail data-project-slug="{slug}"><a href="/work/">← All work</a>
+    page(f'/work/{slug}/', name, f'''<article class="wrap inner case" data-project-container data-project-slug="{slug}"><a href="/work/">← All work</a>
 <p class="eyebrow" data-project-label data-field="project.label">{label}</p><h1 data-project-name data-field="project.name">{name}</h1><p class="lead" data-project-summary data-field="project.summary">{summary}</p>
 <div class="actions" data-project-links>{source_link}{demo_link}</div>
-<section class="case-body"><h2>Project overview</h2><p data-project-detail data-field="project.detail">{detail}</p></section>
+<section class="case-body"><h2>Project overview</h2><p data-field="project.detail">{detail}</p></section>
 <p class="content-status" data-project-status role="status" hidden></p></article>''', page_name='project')
 
-page('/work/_project/', 'Project', '''<article class="wrap inner case" data-project-detail aria-busy="true"><a href="/work/">← All work</a>
+page('/work/_project/', 'Project', '''<article class="wrap inner case" data-project-container aria-busy="true"><a href="/work/">← All work</a>
 <p class="eyebrow" data-project-label>Work</p><h1 data-project-name>Loading project…</h1><p class="lead" data-project-summary></p>
 <div class="actions" data-project-links></div>
-<section class="case-body"><h2>Project overview</h2><p data-project-detail></p></section>
+<section class="case-body"><h2>Project overview</h2><p data-field="project.detail"></p></section>
 <p class="content-status" data-project-status role="status" hidden></p></article>''', page_name='project')
 
 page('/experience/','Experience & recognition',f'<section class="inner"><h1>Experience<br><em>& recognition.</em></h1><p class="lead">Community service, teamwork, and leadership development alongside software engineering.</p><div data-list="experience" class="credentials"><p class="content-loading">Loading experience…</p></div><div data-list="education" class="credentials"><p class="content-loading">Loading education…</p></div><div data-list="certifications" class="credentials"><p class="content-loading">Loading certifications…</p></div><div data-list="recognition" class="credentials"><p class="content-loading">Loading recognition…</p></div><div data-list="leadership" class="credentials"><p class="content-loading">Loading leadership…</p></div></section>', page_name='experience')
