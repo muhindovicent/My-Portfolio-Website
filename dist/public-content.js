@@ -308,9 +308,20 @@
         if (!cont) return;
         if (error) {
           // Proper not-found state: do not destroy container/navigation.
-          setText(qs('[data-project-name]', cont), 'Project unavailable');
-          setText(qs('[data-project-summary]', cont), '');
-          setText(qs('[data-project-detail]', cont), 'This project is not available.');
+          setText(qs('[data-field="project.name"]', cont), 'Project unavailable');
+          setText(qs('[data-field="project.summary"]', cont), '');
+          setText(qs('[data-field="project.detail"]', cont), 'This project is not available.');
+          // Hide imagery and links for unavailable project.
+          const img = qs('[data-field="project.image"]', cont);
+          if (img) {
+            img.setAttribute('hidden', '');
+            img.removeAttribute('src');
+            img.removeAttribute('alt');
+          }
+          const links = qs('[data-project-links]', cont);
+          if (links) {
+            while (links.firstChild) links.removeChild(links.firstChild);
+          }
           const status = qs('[data-project-status]', cont);
           if (status) {
             status.textContent = 'Project not found or unavailable.';

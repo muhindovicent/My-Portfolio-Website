@@ -356,3 +356,92 @@ test('public project detail: published project renders name, summary, detail, li
   await expect(page.getByRole('link', { name: 'View source ↗' })).toHaveAttribute('href', 'https://github.com/browser/repo');
 });
 
+test('public project detail: project image renders from mediaAsset', async ({ page, seededDb }) => {
+  const mediaAsset = await seededDb.db.mediaAsset.create({
+    data: {
+      filename: 'project-browser.png',
+      url: 'https://r2.example.com/project-browser.png',
+      alt: 'Browser project image',
+      mimeType: 'image/png',
+    },
+  });
+  await seededDb.db.project.create({
+    data: {
+      slug: 'browser-project-image',
+      name: 'Browser Project Image',
+      label: 'Test label',
+      summary: 'Browser summary.',
+      detail: 'Browser detail content.',
+      status: 'PUBLISHED',
+      sortOrder: 1,
+      mediaAssetId: mediaAsset.id,
+    },
+  });
+
+  await page.goto('/work/browser-project-image/');
+  const projectImage = page.locator('[data-field="project.image"]');
+  await expect(projectImage).toBeVisible();
+  await expect(projectImage).toHaveAttribute('src', 'https://r2.example.com/project-browser.png');
+  await expect(projectImage).toHaveAttribute('alt', 'Browser project image');
+});
+
+test('public project detail: missing image does not produce broken image element', async ({ page, seededDb }) => {
+  await seededDb.db.project.create({
+    data: {
+      slug: 'browser-project-no-image',
+      name: 'Browser Project No Image',
+      label: 'Test label',
+      summary: 'Browser summary.',
+      detail: 'Browser detail content.',
+      status: 'PUBLISHED',
+      sortOrder: 1,
+    },
+  });
+
+  await page.goto('/work/browser-project-no-image/');
+  const projectImage = page.locator('[data-field="project.image"]');
+  // Image element exists but is hidden (no mediaAsset)
+  await expect(projectImage).toHaveAttribute('hidden', '');
+  await expect(projectImage).not.toHaveAttribute('src');
+});
+
+test('public project detail: not-found hides links and imagery', async ({ page, seededDb }) => {
+  const draftSlug = `browser-test-unpublished-${randomUUID()}`;
+  await seededDb.db.project.create({
+    data: { slug: draftSlug, name: 'Unpublished Browser Project', status: 'DRAFT', sortOrder: 1 },
+  });
+
+  await page.goto(`/work/${draftSlug}/`);
+  // Not-found message
+  await expect(page.locator('[data-field="project.name"]')).toHaveText('Project unavailable');
+  await expect(page.locator('[data-field="project.detail"]')).toHaveText('This project is not available.');
+  // No draft content exposed
+  await expect(page.getByText('Unpublished Browser Project')).toHaveCount(0);
+  // Links are hidden (empty data-project-links)
+  const links = page.locator('[data-project-links] a');
+  await expect(links).toHaveCount(0);
+  // Navigation is preserved (return to work link)
+  await expect(page.locator('a[href="/work/"]')).toHaveCount(1);
+});
+
+test('public project detail: unknown slug shows not-found', async ({ page }) => {
+  await page.goto('/work/nonexistent-slug-12345/');
+  await expect(page.locator('[data-field="project.name"]')).toHaveText('Project unavailable');
+  await expect(page.locator('[data-field="project.detail"]')).toHaveText('This project is not available.');
+  const status = page.locator('[data-project-status]');
+  await expect(status).toContainText('Project not found or unavailable.');
+});
+
+test('public project detail: API failure shows not-found state', async ({ page }) => {
+  await page.route('**/api/public/projects/*', (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' })
+  );
+  await page.goto('/work/mafuta-watch/');
+  await expect(page.locator('[data-field="project.name"]')).toHaveText('Project unavailable');
+  await expect(page.locator('[data-field="project.detail"]')).toHaveText('This project is not available.');
+  // No uncaught exceptions
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  await expect(errors).toHaveLength(0);
+});
+
