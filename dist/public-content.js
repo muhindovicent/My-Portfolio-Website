@@ -225,84 +225,6 @@
   }
   try { document.documentElement.classList.add('motion-ready'); } catch (e) {}
 
-  // --- Remote project handling (preserved from feature/portfolio-redesign) --
-
-  const remoteList = qs('[data-public-projects]');
-  const remoteDetail = qs('[data-project-detail]');
-
-  if (remoteList) {
-    remoteList.setAttribute('aria-busy', 'true');
-    fetchJson('/projects', { cacheKey: 'projects:all' }).then(({ data, error }) => {
-      remoteList.removeAttribute('aria-busy');
-      if (error) {
-        sectionState(remoteList, 'error', 'Showing the built-in project list. Live content is temporarily unavailable.');
-        return;
-      }
-      const projects = data || [];
-      if (projects.length === 0) {
-        const empty = document.createElement('p');
-        empty.className = 'lead';
-        empty.textContent = 'No published projects yet.';
-        remoteList.appendChild(empty);
-        return;
-      }
-      while (remoteList.firstChild) remoteList.removeChild(remoteList.firstChild);
-      projects.forEach((project, index) => {
-        renderProjectRow(project, remoteList);
-        const last = remoteList.lastElementChild;
-        if (last) {
-          last.classList.add('reveal');
-          last.style.setProperty('--delay', (index % 2) * 80 + 'ms');
-        }
-      });
-    });
-  }
-
-  if (remoteDetail) {
-    remoteDetail.removeAttribute('aria-busy');
-    const parts = window.location.pathname.split('/').filter(Boolean);
-    const slug = parts[0] === 'work' ? decodeURIComponent(parts[1] || '') : '';
-    if (!slug || slug === '_project') {
-      setText(qs('[data-project-name]', remoteDetail), 'Project unavailable');
-      setText(qs('[data-project-detail]', remoteDetail), '');
-      return;
-    }
-    fetchJson('/projects/' + encodeURIComponent(slug), { cacheKey: 'project:' + slug }).then(({ data, error }) => {
-      if (error) {
-        setText(qs('[data-project-name]', remoteDetail), 'Project unavailable');
-        setText(qs('[data-project-detail]', remoteDetail), '');
-        return;
-      }
-      setText(qs('[data-project-label]', remoteDetail), data.label || 'Work');
-      setText(qs('[data-project-name]', remoteDetail), data.name);
-      setText(qs('[data-project-summary]', remoteDetail), data.summary);
-      setText(qs('[data-project-detail]', remoteDetail), data.detail);
-      const links = qs('[data-project-links]', remoteDetail);
-      if (links) {
-        while (links.firstChild) links.removeChild(links.firstChild);
-        if (data.demoUrl) {
-          const demo = document.createElement('a');
-          demo.className = 'pill';
-          demo.href = data.demoUrl;
-          demo.target = '_blank';
-          demo.rel = 'noopener';
-          demo.textContent = 'Live staging ↗';
-          links.appendChild(demo);
-        }
-        if (data.repoUrl) {
-          const repo = document.createElement('a');
-          repo.className = 'text-link';
-          repo.href = data.repoUrl;
-          repo.target = '_blank';
-          repo.rel = 'noopener';
-          repo.textContent = 'View source ↗';
-          links.appendChild(repo);
-        }
-      }
-      document.title = `${data.name} · Muhindo Vicent`;
-    });
-  }
-
   // --- M3 dynamic content: all remaining categories -----------------------
 
   const page = (function () {
@@ -349,8 +271,6 @@
   }
 
   if (page === 'work') {
-    // Remote already handles [data-public-projects] above.
-    // Also support [data-list="projects"] if present.
     const cont = qs('[data-list="projects"]');
     if (cont) sectionState(cont, 'loading', 'Loading projects…');
     pending.push(fetchJson('/projects', { cacheKey: 'projects:all' }).then(({ data, error }) => {

@@ -48,7 +48,7 @@ def page(path, title, body, page_name=None):
 
 page('/', 'Portfolio', f"""
 <section class="hero">
-<div class="hero-copy"><p class="intro">Hello, I’m Vicent.</p><h1>SOFTWARE<br><em>& Full-Stack</em><br>DEVELOPER</h1><p class="hero-description">Thoughtful interfaces.<br>Connected systems.<br>Built with purpose.</p><a class="pill" href="/work/">Explore my work <span>↗</span></a></div>
+<div class="hero-copy"><p class="intro" data-field="profile.name">Hello, I’m Vicent.</p><h1 data-field="profile.title">SOFTWARE<br><em>& Full-Stack</em><br>DEVELOPER</h1><p class="hero-description">Thoughtful interfaces.<br>Connected systems.<br>Built with purpose.</p><a class="pill" href="/work/">Explore my work <span>↗</span></a></div>
 <figure class="hero-art"><img src="/images/01-259171.jpg" alt="Muhindo Vicent" fetchpriority="high" data-field="profile.avatar"><figcaption data-field="profile.location">Muhindo Vicent · Uganda</figcaption></figure>
 <aside class="hero-aside"><div><strong data-field="profile.location">Uganda</strong><span>Based in East Africa</span></div><a href="/work/"><strong>Web</strong><span>Selected projects</span></a><a href="/experience/"><strong>Beyond code</strong><span>Experience & credentials</span></a><a data-field="profile.social.github" href="{github}"><strong>GitHub ↗</strong><span>Explore my work</span></a></aside>
 </section>
@@ -72,7 +72,7 @@ for slug, name, label, summary, detail, repo, demo in projects:
 <p class="content-status" data-project-status role="status" hidden></p></article>''', page_name='project')
 
 page('/work/_project/', 'Project', '''<article class="wrap inner case" data-project-container aria-busy="true"><a href="/work/">← All work</a>
-<p class="eyebrow" data-project-label>Work</p><h1 data-project-name>Loading project…</h1><p class="lead" data-project-summary></p>
+<p class="eyebrow" data-project-label>Work</p><h1 data-field="project.name">Loading project…</h1><p class="lead" data-field="project.summary"></p>
 <div class="actions" data-project-links></div>
 <section class="case-body"><h2>Project overview</h2><p data-field="project.detail"></p></section>
 <p class="content-status" data-project-status role="status" hidden></p></article>''', page_name='project')
