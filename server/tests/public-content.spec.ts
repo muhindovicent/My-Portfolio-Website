@@ -59,16 +59,17 @@ test('public work: hides draft details and reports detail API failures', async (
   });
 
   await page.goto(`/work/${draftSlug}/`);
-  await expect(page.getByRole('heading', { name: 'Project unavailable' })).toBeVisible();
-  await expect(page.getByText('This project is not available.')).toBeVisible();
+  // Unpublished project shows proper not-found state via data-field selectors
+  await expect(page.locator('[data-field="project.name"]')).toHaveText('Project unavailable');
+  await expect(page.locator('[data-field="project.detail"]')).toHaveText('This project is not available.');
   await expect(page.getByText('Unpublished Browser Project')).toHaveCount(0);
 
   await page.route('**/api/public/projects/**', (route) =>
     route.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' })
   );
   await page.goto('/work/mafuta-watch/');
-  await expect(page.getByRole('heading', { name: 'Project unavailable' })).toBeVisible();
-  await expect(page.getByText(/couldn’t load this project right now/)).toBeVisible();
+  await expect(page.locator('[data-field="project.name"]')).toHaveText('Project unavailable');
+  await expect(page.locator('[data-field="project.detail"]')).toHaveText('This project is not available.');
 });
 
 test('public skills: renders category headings and grouped skills', async ({ page, seededDb }) => {
@@ -308,3 +309,50 @@ test('public: no duplicate certificate or skills sections', async ({ page, seede
   const recContainers = page.locator('[data-list="recognition"]');
   await expect(recContainers).toHaveCount(1);
 });
+
+test('public profile: API failure preserves static editorial content', async ({ page }) => {
+  await page.route('**/api/public/profile', (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' })
+  );
+  await page.goto('/');
+  // Static editorial content remains as fallback
+  await expect(page.locator('[data-field="profile.name"]')).toHaveText("Hello, I'm Vicent.");
+  await expect(page.locator('[data-field="profile.bio"]')).toContainText("I'm Muhindo Vicent");
+  // No error message replaces static content
+  await expect(page.getByText(/Unable to load profile/)).toHaveCount(0);
+});
+
+test('public project pages: no runtime exceptions on load', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  await page.goto('/work/mafuta-watch/');
+  await page.goto('/work/mckanim/');
+  await page.goto('/work/tunza/');
+  await page.goto('/work/');
+  await expect(errors).toHaveLength(0);
+});
+
+test('public project detail: published project renders name, summary, detail, links', async ({ page, seededDb }) => {
+  await seededDb.db.project.create({
+    data: {
+      slug: 'browser-project-detail',
+      name: 'Browser Project Detail',
+      label: 'Test label',
+      summary: 'Browser summary.',
+      detail: 'Browser detail content.',
+      repoUrl: 'https://github.com/browser/repo',
+      demoUrl: 'https://browser-demo.example.com/',
+      status: 'PUBLISHED',
+      sortOrder: 1,
+    },
+  });
+
+  await page.goto('/work/browser-project-detail/');
+  await expect(page.locator('[data-field="project.name"]')).toHaveText('Browser Project Detail');
+  await expect(page.locator('[data-field="project.label"]')).toHaveText('Test label');
+  await expect(page.locator('[data-field="project.summary"]')).toHaveText('Browser summary.');
+  await expect(page.locator('[data-field="project.detail"]')).toHaveText('Browser detail content.');
+  await expect(page.getByRole('link', { name: 'Live staging ↗' })).toHaveAttribute('href', 'https://browser-demo.example.com/');
+  await expect(page.getByRole('link', { name: 'View source ↗' })).toHaveAttribute('href', 'https://github.com/browser/repo');
+});
+

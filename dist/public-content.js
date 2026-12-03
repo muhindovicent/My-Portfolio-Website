@@ -249,8 +249,7 @@
     if (profileCont) sectionState(profileCont, 'loading', 'Loading profile…');
     pending.push(fetchJson('/profile', { cacheKey: 'profile' }).then(({ data, error }) => {
       if (error) {
-        const cont = qs('[data-section="profile"]');
-        if (cont) sectionState(cont, 'error', 'Unable to load profile right now.');
+        // Leave static editorial content as fallback; do not replace with error.
         return;
       }
       renderProfile(data);
@@ -273,35 +272,38 @@
   if (page === 'work') {
     const cont = qs('[data-list="projects"]');
     if (cont) sectionState(cont, 'loading', 'Loading projects…');
-    pending.push(fetchJson('/projects', { cacheKey: 'projects:all' }).then(({ data, error }) => {
+    pending.push(fetchJson('/projects', { cacheKey: 'projects:all' }).then(({ data, error, fromCache }) => {
       if (!cont) return;
       if (error) {
-        // Deliberate fallback: show any previously cached data, clearly marked as stale.
-        let stale = null;
-        try { stale = cache.get('projects:all'); } catch (e) {}
-        if (stale && stale.value && stale.value.length > 0) {
-          renderList(cont, stale.value, () => 'No projects published yet.', renderProjectRow);
-          const note = document.createElement('p');
-          note.className = 'content-cached';
-          note.textContent = 'Showing cached project data (may be stale). Live content is temporarily unavailable.';
-          cont.appendChild(note);
-          return;
-        }
         sectionState(cont, 'error', 'Unable to load projects right now. Please try again later.');
         return;
+      }
+      if (fromCache) {
+        const note = document.createElement('p');
+        note.className = 'content-cached';
+        note.textContent = 'Showing cached project data (may be stale). Live content is temporarily unavailable.';
+        cont.appendChild(note);
       }
       renderList(cont, data || [], () => 'No projects published yet.', renderProjectRow);
     }));
   }
 
-  if (page === 'project' && !remoteDetail) {
+  if (page === 'project') {
     const match = window.location.pathname.match(/\/work\/([^\/]+)\/?/);
     if (match) {
       const cont = qs('[data-project-container]') || qs('main');
       pending.push(fetchJson('/projects/' + encodeURIComponent(match[1]), { cacheKey: 'project:' + match[1] }).then(({ data, error }) => {
         if (!cont) return;
         if (error) {
-          sectionState(cont, 'error', 'Unable to load project right now.');
+          // Proper not-found state: do not destroy container/navigation.
+          setText(qs('[data-project-name]', cont), 'Project unavailable');
+          setText(qs('[data-project-summary]', cont), '');
+          setText(qs('[data-project-detail]', cont), 'This project is not available.');
+          const status = qs('[data-project-status]', cont);
+          if (status) {
+            status.textContent = 'Project not found or unavailable.';
+            status.removeAttribute('hidden');
+          }
           return;
         }
         renderProjectDetail(data, cont);
