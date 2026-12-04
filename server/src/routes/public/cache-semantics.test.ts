@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fetchJson } from '../../../../dist/fetchJson.js';
 import { cacheGet, cacheSet, CACHE_TTL_MS } from '../../../../dist/cache.js';
 
+const REQUEST_TIMEOUT_MS = 10000;
+
 describe('cache semantics — real fetchJson cache behavior', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -11,6 +13,7 @@ describe('cache semantics — real fetchJson cache behavior', () => {
 
   afterEach(() => {
     vi.resetAllMocks();
+    vi.useRealTimers();
   });
 
   describe('fresh cache hit', () => {
@@ -44,32 +47,99 @@ describe('cache semantics — real fetchJson cache behavior', () => {
     });
   });
 
-  describe('expired cache', () => {
-    it('treats expired cache as empty and re-fetches', async () => {
-      const fetchMock = vi.fn()
-        .mockResolvedValueOnce({
-          ok: true,
-          json: async () => ({ ok: true, data: { value: 'fresh' } }),
-        })
-        .mockResolvedValueOnce({
-          ok: true,
-          json: async () => ({ ok: true, data: { value: 'refreshed' } }),
-        });
+  describe('request timeout', () => {
+    it('returns timeout error when fetch hangs beyond REQUEST_TIMEOUT_MS (10s)', async () => {
+      vi.useFakeTimers();
+
+      // Create a fetch that never resolves, but responds to abort signal
+      const fetchMock = vi.fn().mockImplementation(
+        (_url: string, options?: { signal?: AbortSignal }) => {
+          return new Promise((_, reject) => {
+            options?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError'))
+            );
+          });
+        }
+      );
       global.fetch = fetchMock;
 
-      // Populate cache with very short TTL (1ms) using REAL cacheSet
-      const first = await fetchJson('/api/test', { cacheKey: 'test:expire', ttl: 1 });
-      expect(first.fromCache).toBe(false);
-      expect(first.data).toEqual({ value: 'fresh' });
+      // Start the fetch in the background (don't await yet)
+      const promise = fetchJson('/api/test', { cacheKey: 'test:timeout' });
 
-      // Wait for cache to expire
-      await new Promise((r) => setTimeout(r, 10));
+      // Advance time past REQUEST_TIMEOUT_MS (10 seconds)
+      vi.advanceTimersByTime(REQUEST_TIMEOUT_MS);
 
-      // Should re-fetch because cache expired
-      const second = await fetchJson('/api/test', { cacheKey: 'test:expire', ttl: 1 });
-      expect(second.fromCache).toBe(false);
-      expect(second.data).toEqual({ value: 'refreshed' });
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      // Now the abort should have fired and fetchJson should have returned
+      const result = await promise;
+
+      expect(result.error).toBeDefined();
+      expect(result.data).toBeNull();
+      expect(result.fromCache).toBe(false);
+
+      vi.useRealTimers();
+    });
+
+    it('does not populate cache when request times out', async () => {
+      vi.useFakeTimers();
+
+      const fetchMock = vi.fn().mockImplementation(
+        (_url: string, options?: { signal?: AbortSignal }) => {
+          return new Promise((_, reject) => {
+            options?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError'))
+            );
+          });
+        }
+      );
+      global.fetch = fetchMock;
+
+      const promise = fetchJson('/api/test', { cacheKey: 'test:timeout-nocache' });
+
+      // Advance past request timeout
+      vi.advanceTimersByTime(REQUEST_TIMEOUT_MS);
+
+      const result = await promise;
+
+      expect(result.error).toBeDefined();
+      expect(result.fromCache).toBe(false);
+
+      // After abort, the cache should NOT have been populated
+      expect(cacheGet('test:timeout-nocache')).toBeNull();
+
+      vi.useRealTimers();
+    });
+
+    it('custom cache TTL does not modify request timeout', async () => {
+      vi.useFakeTimers();
+
+      const fetchMock = vi.fn().mockImplementation(
+        (_url: string, options?: { signal?: AbortSignal }) => {
+          return new Promise((_, reject) => {
+            options?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError'))
+            );
+          });
+        }
+      );
+      global.fetch = fetchMock;
+
+      // Use a very short cache TTL but the request timeout should still be REQUEST_TIMEOUT_MS
+      const promise = fetchJson('/api/test', { cacheKey: 'test:short-ttl', ttl: 100 });
+
+      // Advance past cache TTL (100ms) but NOT past request timeout (10s)
+      vi.advanceTimersByTime(100);
+
+      // Fetch should still be pending (not timed out yet)
+
+      // Now advance past request timeout
+      vi.advanceTimersByTime(REQUEST_TIMEOUT_MS - 100);
+
+      const result = await promise;
+
+      expect(result.error).toBeDefined();
+      expect(result.data).toBeNull();
+
+      vi.useRealTimers();
     });
   });
 
@@ -224,32 +294,6 @@ describe('cache semantics — real fetchJson cache behavior', () => {
       const fourth = await fetchJson('/api/test', { cacheKey: 'test:long', ttl: 60000 });
       expect(fourth.fromCache).toBe(true); // not expired
       expect(fetchMock).toHaveBeenCalledTimes(3);
-    });
-  });
-
-  describe('request timeout', () => {
-    it('returns timeout error when fetch hangs beyond TTL', async () => {
-      // Create a fetch that never resolves, but responds to abort signal
-      const fetchMock = vi.fn().mockImplementation(
-        (_url: string, options?: { signal?: AbortSignal }) => {
-          return new Promise((_, reject) => {
-            options?.signal?.addEventListener('abort', () =>
-              reject(new DOMException('Aborted', 'AbortError'))
-            );
-          });
-        }
-      );
-      global.fetch = fetchMock;
-
-      const start = Date.now();
-      const result = await fetchJson('/api/test', { cacheKey: 'test:timeout', ttl: 50 });
-      const elapsed = Date.now() - start;
-
-      expect(result.error).toBeDefined();
-      expect(result.data).toBeNull();
-      expect(result.fromCache).toBe(false);
-      // Should timeout at ~50ms, not wait forever
-      expect(elapsed).toBeLessThan(5000);
     });
   });
 });

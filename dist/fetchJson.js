@@ -29,7 +29,7 @@ export async function fetchJson(path, options = {}) {
   } catch {
     controller = null;
   }
-  const timer = setTimeout(() => controller?.abort(), effectiveTtl);
+  const timer = setTimeout(() => controller?.abort(), REQUEST_TIMEOUT_MS);
 
   try {
     const res = await fetch(API_BASE + path, { signal: controller?.signal });

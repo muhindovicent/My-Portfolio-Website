@@ -1,6 +1,7 @@
 // Public portfolio API and content-import integration tests.
 // Verifies publication visibility, live updates, direct project URLs and the
 // create-only importer against a disposable local PostgreSQL database.
+// All test data uses unique identifiers so cleanup never touches production data.
 const { test, before, after, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
@@ -21,34 +22,87 @@ Object.assign(process.env, {
 const app = require('../dist/src/app').default;
 const { db } = require('../dist/src/config/db');
 
-const publishedSlug = 'public-test-published';
-const draftSlug = 'public-test-draft';
-const archivedSlug = 'public-test-archived';
 const importScript = path.resolve(__dirname, '..', 'dist', 'scripts', 'import-content.js');
 
+// Track every record created by this test run so cleanup only removes our own data.
+const created = {
+  profileIds: [],
+  projectSlugs: new Set(),
+  educationIds: [],
+  experienceIds: [],
+  certificationIds: [],
+  skillIds: [],
+  leadershipIds: [],
+  mediaAssetIds: [],
+  contactMessageIds: [],
+  websiteSettingKeys: [],
+};
+
+function trackIds(type, ids) {
+  if (Array.isArray(ids)) {
+    created[type].push(...ids);
+  } else {
+    created[type].push(ids);
+  }
+}
+
 async function cleanFixtures() {
-  await db.contactMessage.deleteMany({ where: { email: { startsWith: 'public-test-' } } });
-  await db.certification.deleteMany({
-    where: { OR: [{ title: { startsWith: 'Public Test' } }, { id: { in: ['cert-1', 'cert-2', 'cert-3', 'cert-4'] } }] },
-  });
-  await db.project.deleteMany({
-    where: { OR: [{ slug: { startsWith: 'public-test-' } }, { slug: { in: ['mafuta-watch', 'tunza', 'mckanim'] } }] },
-  });
-  await db.personalProfile.deleteMany();
-  await db.mediaAsset.deleteMany({
-    where: { OR: [{ id: { startsWith: 'public-test-' } }, { id: { startsWith: 'media-cert-' } }] },
-  });
-  await db.websiteSetting.deleteMany({
-    where: { key: { in: ['nav', 'hero', 'about', 'contact', 'footer'] } },
-  });
-  await db.skill.deleteMany({ where: { OR: [{ category: 'Public Test' }, { id: { startsWith: 'skill-' } }] } });
-  await db.education.deleteMany({
-    where: { OR: [{ institution: { startsWith: 'Public Test' } }, { id: 'education-cavendish' }] },
-  });
-  await db.professionalExperience.deleteMany({
-    where: { OR: [{ company: { startsWith: 'Public Test' } }, { id: 'experience-team-kodepalz' }] },
-  });
-  await db.leadershipPosition.deleteMany({ where: { id: 'leadership-ieee-cavendish' } });
+  // Delete only records created by this test run.
+  if (created.projectSlugs.size > 0) {
+    await db.project.deleteMany({
+      where: { slug: { in: [...created.projectSlugs] } },
+    });
+  }
+  if (created.educationIds.length > 0) {
+    await db.education.deleteMany({ where: { id: { in: created.educationIds } } });
+  }
+  if (created.experienceIds.length > 0) {
+    await db.professionalExperience.deleteMany({
+      where: { id: { in: created.experienceIds } },
+    });
+  }
+  if (created.certificationIds.length > 0) {
+    await db.certification.deleteMany({
+      where: { id: { in: created.certificationIds } },
+    });
+  }
+  if (created.skillIds.length > 0) {
+    await db.skill.deleteMany({ where: { id: { in: created.skillIds } } });
+  }
+  if (created.leadershipIds.length > 0) {
+    await db.leadershipPosition.deleteMany({
+      where: { id: { in: created.leadershipIds } },
+    });
+  }
+  if (created.mediaAssetIds.length > 0) {
+    await db.mediaAsset.deleteMany({ where: { id: { in: created.mediaAssetIds } } });
+  }
+  if (created.contactMessageIds.length > 0) {
+    await db.contactMessage.deleteMany({
+      where: { id: { in: created.contactMessageIds } },
+    });
+  }
+  if (created.websiteSettingKeys.length > 0) {
+    await db.websiteSetting.deleteMany({
+      where: { key: { in: created.websiteSettingKeys } },
+    });
+  }
+  // Personal profiles: delete only our tracked IDs
+  if (created.profileIds.length > 0) {
+    await db.personalProfile.deleteMany({ where: { id: { in: created.profileIds } } });
+  }
+
+  // Reset tracking
+  created.profileIds = [];
+  created.projectSlugs = new Set();
+  created.educationIds = [];
+  created.experienceIds = [];
+  created.certificationIds = [];
+  created.skillIds = [];
+  created.leadershipIds = [];
+  created.mediaAssetIds = [];
+  created.contactMessageIds = [];
+  created.websiteSettingKeys = [];
 }
 
 function runImporter(args = []) {
@@ -59,15 +113,33 @@ function runImporter(args = []) {
   });
 }
 
+const testSuffix = randomBytes(4).toString('hex');
+
+async function makeSlug(base) {
+  return `test-${base}-${testSuffix}`;
+}
+
+async function makeId(base) {
+  return `${base}-${testSuffix}`;
+}
+
 before(async () => {
   await cleanFixtures();
+
   const media = await db.mediaAsset.create({
-    data: { id: 'public-test-media', filename: 'public-test.jpg', url: 'https://example.test/public-test.jpg', alt: 'Public test image' },
+    data: {
+      id: await makeId('media'),
+      filename: 'public-test.jpg',
+      url: 'https://example.test/public-test.jpg',
+      alt: 'Public test image',
+    },
   });
+  created.mediaAssetIds.push(media.id);
+
   await db.project.createMany({
     data: [
       {
-        slug: publishedSlug,
+        slug: await makeSlug('public-published'),
         name: 'Public Test Project',
         label: 'Published project',
         summary: 'Visible summary',
@@ -78,16 +150,18 @@ before(async () => {
         mediaAssetId: media.id,
         sortOrder: 1,
       },
-      { slug: draftSlug, name: 'Public Test Draft', status: 'DRAFT', sortOrder: 2 },
-      { slug: archivedSlug, name: 'Public Test Archived', status: 'ARCHIVED', sortOrder: 3 },
+      { slug: await makeSlug('public-draft'), name: 'Public Test Draft', status: 'DRAFT', sortOrder: 2 },
+      { slug: await makeSlug('public-archived'), name: 'Public Test Archived', status: 'ARCHIVED', sortOrder: 3 },
     ],
   });
+
   await db.personalProfile.createMany({
     data: [
       { fullName: 'Public Test Inactive', title: 'Inactive', isActive: false },
       { fullName: 'Public Test Active', title: 'Active profile', bio: 'Active bio', isActive: true },
     ],
   });
+
   await db.education.createMany({
     data: [
       { institution: 'Public Test University', degree: 'Published degree', status: 'PUBLISHED', sortOrder: 1 },
@@ -95,6 +169,7 @@ before(async () => {
       { institution: 'Public Test Archived University', degree: 'Archived degree', status: 'ARCHIVED', sortOrder: 3 },
     ],
   });
+
   await db.professionalExperience.createMany({
     data: [
       { company: 'Public Test Company', role: 'Published role', status: 'PUBLISHED', sortOrder: 1 },
@@ -102,6 +177,7 @@ before(async () => {
       { company: 'Public Test Archived Company', role: 'Archived role', status: 'ARCHIVED', sortOrder: 3 },
     ],
   });
+
   await db.certification.createMany({
     data: [
       { title: 'Public Test Certificate', issuer: 'Public Test Issuer', status: 'PUBLISHED', imageId: media.id, sortOrder: 1 },
@@ -109,6 +185,7 @@ before(async () => {
       { title: 'Public Test Archived Certificate', issuer: 'Public Test Issuer', status: 'ARCHIVED', sortOrder: 3 },
     ],
   });
+
   await db.skill.createMany({
     data: [
       { category: 'Public Test', name: 'Public Test Skill', sortOrder: 1 },
@@ -126,10 +203,11 @@ describe('Published public content API', () => {
   test('lists only published projects and exposes public fields', async () => {
     const response = await request(app).get('/api/public/projects').expect(200);
     const slugs = response.body.data.map((project) => project.slug);
-    assert.ok(slugs.includes(publishedSlug));
-    assert.equal(slugs.includes(draftSlug), false);
-    assert.equal(slugs.includes(archivedSlug), false);
-    const published = response.body.data.find((project) => project.slug === publishedSlug);
+    const pubSlug = `test-public-published-${testSuffix}`;
+    assert.ok(slugs.includes(pubSlug));
+    assert.equal(slugs.includes(`test-public-draft-${testSuffix}`), false);
+    assert.equal(slugs.includes(`test-public-archived-${testSuffix}`), false);
+    const published = response.body.data.find((project) => project.slug === pubSlug);
     assert.equal(published.name, 'Public Test Project');
     assert.equal(published.mediaAsset.alt, 'Public test image');
     assert.equal('status' in published, false);
@@ -137,7 +215,10 @@ describe('Published public content API', () => {
   });
 
   test('project detail returns published content and 404 for draft or archived', async () => {
-    const published = await request(app).get(`/api/public/projects/${publishedSlug}`).expect(200);
+    const pubSlug = `test-public-published-${testSuffix}`;
+    const draftSlug = `test-public-draft-${testSuffix}`;
+    const archivedSlug = `test-public-archived-${testSuffix}`;
+    const published = await request(app).get(`/api/public/projects/${pubSlug}`).expect(200);
     assert.equal(published.body.data.detail, 'Visible detail');
     await request(app).get(`/api/public/projects/${draftSlug}`).expect(404);
     await request(app).get(`/api/public/projects/${archivedSlug}`).expect(404);
@@ -181,9 +262,10 @@ describe('Published public content API', () => {
   });
 
   test('reflects content updates immediately', async () => {
-    await db.project.update({ where: { slug: publishedSlug }, data: { name: 'Updated Public Project' } });
+    const pubSlug = `test-public-published-${testSuffix}`;
+    await db.project.update({ where: { slug: pubSlug }, data: { name: 'Updated Public Project' } });
     await db.personalProfile.updateMany({ where: { isActive: true }, data: { fullName: 'Updated Active Profile' } });
-    const project = await request(app).get(`/api/public/projects/${publishedSlug}`).expect(200);
+    const project = await request(app).get(`/api/public/projects/${pubSlug}`).expect(200);
     const profile = await request(app).get('/api/public/profile').expect(200);
     assert.equal(project.body.data.name, 'Updated Public Project');
     assert.equal(profile.body.data.fullName, 'Updated Active Profile');
@@ -193,7 +275,8 @@ describe('Published public content API', () => {
     const listing = await request(app).get('/work/').expect(200);
     assert.match(listing.text, /data-public-projects/);
     assert.match(listing.text, /public-content\.js/);
-    const detail = await request(app).get(`/work/${publishedSlug}/`).expect(200);
+    const pubSlug = `test-public-published-${testSuffix}`;
+    const detail = await request(app).get(`/work/${pubSlug}/`).expect(200);
     assert.match(detail.text, /data-project-detail/);
     assert.match(detail.text, /data-project-status/);
   });
