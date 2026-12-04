@@ -1,37 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// Import the REAL cache implementation from dist/cache.js, not a duplicate
+// Import the REAL fetchJson and cache implementation from dist/
+import { fetchJson } from '../../../../dist/fetchJson.js';
 import { cacheGet, cacheSet, CACHE_TTL_MS } from '../../../../dist/cache.js';
-
-// Build a fetchJson that uses the REAL cacheGet/cacheSet from dist/cache.js
-async function fetchJson(path: string, options: { cacheKey?: string; ttl?: number } = {}) {
-  const { cacheKey, ttl } = options;
-
-  if (cacheKey) {
-    const cached = cacheGet(cacheKey);
-    if (cached != null) return { data: cached, fromCache: true, error: null };
-  }
-
-  let controller;
-  try {
-    controller = new AbortController();
-  } catch {
-    controller = null;
-  }
-  const timer = setTimeout(() => controller?.abort(), options.ttl || 10000);
-
-  try {
-    const res = await fetch(path, { signal: controller?.signal });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error(`API responded ${res.status}`);
-    const json = await res.json();
-    if (cacheKey && json && json.data != null) cacheSet(cacheKey, json.data, ttl);
-    return { data: json?.data, fromCache: false, error: null };
-  } catch (err) {
-    clearTimeout(timer);
-    return { data: null, fromCache: false, error: err };
-  }
-}
 
 describe('cache semantics — real fetchJson cache behavior', () => {
   beforeEach(() => {
@@ -60,6 +31,7 @@ describe('cache semantics — real fetchJson cache behavior', () => {
       const second = await fetchJson('/api/test', { cacheKey: 'test:key' });
       expect(second.fromCache).toBe(true);
       expect(second.data).toEqual({ items: ['a', 'b'] });
+      // fetch should NOT be called again
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
@@ -252,6 +224,32 @@ describe('cache semantics — real fetchJson cache behavior', () => {
       const fourth = await fetchJson('/api/test', { cacheKey: 'test:long', ttl: 60000 });
       expect(fourth.fromCache).toBe(true); // not expired
       expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe('request timeout', () => {
+    it('returns timeout error when fetch hangs beyond TTL', async () => {
+      // Create a fetch that never resolves, but responds to abort signal
+      const fetchMock = vi.fn().mockImplementation(
+        (_url: string, options?: { signal?: AbortSignal }) => {
+          return new Promise((_, reject) => {
+            options?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError'))
+            );
+          });
+        }
+      );
+      global.fetch = fetchMock;
+
+      const start = Date.now();
+      const result = await fetchJson('/api/test', { cacheKey: 'test:timeout', ttl: 50 });
+      const elapsed = Date.now() - start;
+
+      expect(result.error).toBeDefined();
+      expect(result.data).toBeNull();
+      expect(result.fromCache).toBe(false);
+      // Should timeout at ~50ms, not wait forever
+      expect(elapsed).toBeLessThan(5000);
     });
   });
 });

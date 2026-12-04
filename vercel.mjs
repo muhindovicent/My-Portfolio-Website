@@ -1,8 +1,22 @@
 // Portfolio Studio + API are served by the Render origin; the public portfolio
-// stays on Vercel's static output. No upstream configured: static site only.
-const origin = process.env.VERCEL_ENV === 'preview' ? undefined : process.env.RENDER_API_ORIGIN;
-if (origin && !/^https:\/\/[a-z0-9-]+\.onrender\.com$/.test(origin)) {
-  throw new Error('RENDER_API_ORIGIN must be the exact HTTPS Render service origin');
+// stays on Vercel's static output. Preview deployments connect to a separate
+// preview/test API and never to production.
+const isPreview = process.env.VERCEL_ENV === 'preview';
+const origin = isPreview
+  ? process.env.PREVIEW_API_ORIGIN
+  : process.env.RENDER_API_ORIGIN;
+
+// Validate origin format based on deployment environment.
+// Production: only Render service URLs. Preview: any HTTPS origin (test API).
+if (origin) {
+  const allowedPattern = isPreview
+    ? /^https:\/\//
+    : /^https:\/\/[a-z0-9-]+\.onrender\.com$/;
+  if (!allowedPattern.test(origin)) {
+    throw new Error(
+      `Invalid API origin for ${process.env.VERCEL_ENV || 'development'}: ${origin}`
+    );
+  }
 }
 
 const proxy = (src) => ({

@@ -1,7 +1,5 @@
-import { cacheGet, cacheSet, CACHE_TTL_MS } from './cache.js';
-
-const API_BASE = '/api/public';
-const REQUEST_TIMEOUT_MS = 10000;
+import { cacheGet, cacheSet } from './cache.js';
+import { fetchJson } from './fetchJson.js';
 
   function setText(el, value) {
     if (!el) return;
@@ -42,39 +40,7 @@ const REQUEST_TIMEOUT_MS = 10000;
     container.appendChild(p);
   }
 
-  // --- Fetch layer ---------------------------------------------------------
-
-  async function fetchJson(path, options = {}) {
-    const cacheKey = options.cacheKey;
-    const ttl = options.ttl || CACHE_TTL_MS;
-
-    if (cacheKey) {
-      const cached = cacheGet(cacheKey);
-      if (cached != null) return { data: cached, fromCache: true, error: null };
-    }
-
-    let controller;
-    try {
-      controller = new AbortController();
-    } catch (e) {
-      controller = null;
-    }
-    const timer = setTimeout(() => { if (controller) controller.abort(); }, REQUEST_TIMEOUT_MS);
-
-    try {
-      const res = await fetch(API_BASE + path, { signal: controller ? controller.signal : undefined });
-      clearTimeout(timer);
-      if (!res.ok) throw new Error('API responded ' + res.status);
-      const json = await res.json();
-      if (cacheKey && json && json.data != null) cacheSet(cacheKey, json.data, ttl);
-      return { data: json && json.data, fromCache: false, error: null };
-    } catch (err) {
-      clearTimeout(timer);
-      return { data: null, fromCache: false, error: err };
-    }
-  }
-
-  // --- Rendering helpers ---------------------------------------------------
+  // --- Rendering helpers -----------------------------------------------------------
 
   function renderProfile(profile) {
     if (!profile) return;
