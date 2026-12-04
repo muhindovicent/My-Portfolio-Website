@@ -1,28 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// Replicate the cache logic from dist/public-content.js for unit testing
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-const REQUEST_TIMEOUT_MS = 10000;
+// Import the REAL cache implementation from dist/cache.js, not a duplicate
+import { cacheGet, cacheSet, CACHE_TTL_MS } from '../../../../dist/cache.js';
 
-const cache = new Map();
-
-function cacheGet(key) {
-  const entry = cache.get(key);
-  if (!entry) return null;
-  if (Date.now() > entry.expiry) {
-    cache.delete(key);
-    return null;
-  }
-  return entry.value;
-}
-
-function cacheSet(key, value, ttl) {
-  cache.set(key, { value, expiry: Date.now() + (ttl || CACHE_TTL_MS) });
-}
-
-async function fetchJson(path, options = {}) {
-  const cacheKey = options.cacheKey;
-  const ttl = options.ttl || CACHE_TTL_MS;
+// Build a fetchJson that uses the REAL cacheGet/cacheSet from dist/cache.js
+async function fetchJson(path: string, options: { cacheKey?: string; ttl?: number } = {}) {
+  const { cacheKey, ttl } = options;
 
   if (cacheKey) {
     const cached = cacheGet(cacheKey);
@@ -32,33 +15,31 @@ async function fetchJson(path, options = {}) {
   let controller;
   try {
     controller = new AbortController();
-  } catch (e) {
+  } catch {
     controller = null;
   }
-  const timer = setTimeout(() => { if (controller) controller.abort(); }, REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller?.abort(), options.ttl || 10000);
 
   try {
-    const res = await fetch(path, { signal: controller ? controller.signal : undefined });
+    const res = await fetch(path, { signal: controller?.signal });
     clearTimeout(timer);
-    if (!res.ok) throw new Error('API responded ' + res.status);
+    if (!res.ok) throw new Error(`API responded ${res.status}`);
     const json = await res.json();
     if (cacheKey && json && json.data != null) cacheSet(cacheKey, json.data, ttl);
-    return { data: json && json.data, fromCache: false, error: null };
+    return { data: json?.data, fromCache: false, error: null };
   } catch (err) {
     clearTimeout(timer);
     return { data: null, fromCache: false, error: err };
   }
 }
 
-describe('cache semantics — fetchJson cache behavior', () => {
+describe('cache semantics — real fetchJson cache behavior', () => {
   beforeEach(() => {
-    cache.clear();
     vi.clearAllMocks();
   });
 
   afterEach(() => {
     vi.resetAllMocks();
-    cache.clear();
   });
 
   describe('fresh cache hit', () => {
@@ -69,22 +50,25 @@ describe('cache semantics — fetchJson cache behavior', () => {
       });
       global.fetch = fetchMock;
 
-      // First call populates cache
+      // First call populates cache using REAL cacheSet
       const first = await fetchJson('/api/test', { cacheKey: 'test:key' });
       expect(first.fromCache).toBe(false);
       expect(first.data).toEqual({ items: ['a', 'b'] });
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
-      // Second call returns from cache
+      // Second call returns from cache using REAL cacheGet
       const second = await fetchJson('/api/test', { cacheKey: 'test:key' });
       expect(second.fromCache).toBe(true);
       expect(second.data).toEqual({ items: ['a', 'b'] });
-      // fetch should NOT be called again
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('returns null from cacheGet when key does not exist', () => {
+    it('cacheGet returns null for nonexistent key', () => {
       expect(cacheGet('nonexistent')).toBeNull();
+    });
+
+    it('CACHE_TTL_MS is 5 minutes', () => {
+      expect(CACHE_TTL_MS).toBe(5 * 60 * 1000);
     });
   });
 
@@ -101,13 +85,13 @@ describe('cache semantics — fetchJson cache behavior', () => {
         });
       global.fetch = fetchMock;
 
-      // Populate cache with very short TTL (1ms)
+      // Populate cache with very short TTL (1ms) using REAL cacheSet
       const first = await fetchJson('/api/test', { cacheKey: 'test:expire', ttl: 1 });
       expect(first.fromCache).toBe(false);
       expect(first.data).toEqual({ value: 'fresh' });
 
       // Wait for cache to expire
-      await new Promise(r => setTimeout(r, 10));
+      await new Promise((r) => setTimeout(r, 10));
 
       // Should re-fetch because cache expired
       const second = await fetchJson('/api/test', { cacheKey: 'test:expire', ttl: 1 });
@@ -137,23 +121,21 @@ describe('cache semantics — fetchJson cache behavior', () => {
       });
       global.fetch = fetchMock;
 
-      // First call populates cache
+      // First call populates cache using REAL cacheSet
       await fetchJson('/api/test', { cacheKey: 'test:nocall' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
-      // Make fetch throw on second call - should NOT be called because cache hit
+      // Second call hits cache - fetch is NOT called even though fetchMock would fail
       fetchMock.mockRejectedValueOnce(new Error('Should not be called'));
-
       const result = await fetchJson('/api/test', { cacheKey: 'test:nocall' });
       expect(result.fromCache).toBe(true);
       expect(result.data).toEqual({ value: 'cached' });
       expect(result.error).toBeNull();
-      // fetchMock should still only have been called once
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe('stale fallback after failed live request', () => {
+  describe('cache expiry behavior', () => {
     it('returns error when cache is expired and live request fails (no stale data served)', async () => {
       const fetchMock = vi.fn()
         .mockResolvedValueOnce({
@@ -169,7 +151,7 @@ describe('cache semantics — fetchJson cache behavior', () => {
       expect(first.data).toEqual({ value: 'fresh data' });
 
       // Wait for cache to expire
-      await new Promise(r => setTimeout(r, 10));
+      await new Promise((r) => setTimeout(r, 10));
 
       // Expired cache + failed fetch = error (no stale data served)
       const second = await fetchJson('/api/test', { cacheKey: 'test:stale', ttl: 1 });
@@ -186,7 +168,7 @@ describe('cache semantics — fetchJson cache behavior', () => {
       });
       global.fetch = fetchMock;
 
-      // First call populates cache
+      // First call populates cache using REAL cacheSet
       await fetchJson('/api/test', { cacheKey: 'test:validcache' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -261,7 +243,7 @@ describe('cache semantics — fetchJson cache behavior', () => {
 
       // Short TTL - expires quickly
       const first = await fetchJson('/api/test', { cacheKey: 'test:short', ttl: 1 });
-      await new Promise(r => setTimeout(r, 10));
+      await new Promise((r) => setTimeout(r, 10));
       const second = await fetchJson('/api/test', { cacheKey: 'test:short', ttl: 1 });
       expect(second.fromCache).toBe(false); // expired, re-fetched
 

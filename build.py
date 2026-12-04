@@ -44,7 +44,7 @@ def page(path, title, body, page_name=None):
 <header><a class="brand" href="/">● &nbsp; Muhindo Vicent</a><nav aria-label="Main navigation">{links}</nav><button class="menu-toggle" aria-expanded="false" aria-label="Open navigation">MENU ☰</button></header>
 <main id="main">{body}</main>
 <footer><div class="wrap"><p>Have a project in mind?</p><a class="footer-title" href="/contact/">Let’s talk. <span aria-hidden="true">↗</span></a><div class="footer-meta"><span>Muhindo Vicent · Uganda</span><a href="mailto:muhindovicent27@gmail.com">Email</a><a href="https://www.linkedin.com/in/muhindo-vicent-a53542382/">LinkedIn</a><a href="{github}">GitHub ↗</a></div></div></footer>
-<script src="/motion.js" defer></script><script src="/public-content.js" defer></script></body></html>""", encoding='utf-8')
+<script src="/motion.js" defer></script><script type="module" src="/public-content.js"></script></body></html>""", encoding='utf-8')
 
 page('/', 'Portfolio', f"""
 <section class="hero">

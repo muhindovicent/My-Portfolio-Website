@@ -155,7 +155,9 @@ describe('Published public content API', () => {
     const institutions = education.body.data.map((item) => item.institution);
     const companies = experience.body.data.map((item) => item.company);
     const certificateTitles = certifications.body.data.map((item) => item.title);
-    const skillNames = skills.body.data.map((item) => item.name);
+    const skillNames = Object.values(skills.body.data).flatMap((category) =>
+      category.map((item) => item.name)
+    );
     assert.ok(institutions.includes('Public Test University'));
     assert.equal(institutions.includes('Public Test Draft University'), false);
     assert.equal(institutions.includes('Public Test Archived University'), false);
@@ -171,7 +173,9 @@ describe('Published public content API', () => {
 
   test('skills are always public', async () => {
     const skills = await request(app).get('/api/public/skills').expect(200);
-    const names = skills.body.data.map((skill) => skill.name);
+    const names = Object.values(skills.body.data).flatMap((category) =>
+      category.map((skill) => skill.name)
+    );
     assert.ok(names.includes('Public Test Skill'));
     assert.ok(names.includes('Public Test Skill Two'));
   });

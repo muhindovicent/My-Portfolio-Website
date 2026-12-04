@@ -1,25 +1,7 @@
-(() => {
-  'use strict';
+import { cacheGet, cacheSet, CACHE_TTL_MS } from './cache.js';
 
-  const API_BASE = '/api/public';
-  const CACHE_TTL_MS = 5 * 60 * 1000; // short-lived cache; refreshed after publishing
-  const REQUEST_TIMEOUT_MS = 10000;
-
-  const cache = new Map();
-
-  function cacheGet(key) {
-    const entry = cache.get(key);
-    if (!entry) return null;
-    if (Date.now() > entry.expiry) {
-      cache.delete(key);
-      return null;
-    }
-    return entry.value;
-  }
-
-  function cacheSet(key, value, ttl) {
-    cache.set(key, { value, expiry: Date.now() + (ttl || CACHE_TTL_MS) });
-  }
+const API_BASE = '/api/public';
+const REQUEST_TIMEOUT_MS = 10000;
 
   function setText(el, value) {
     if (!el) return;
@@ -496,5 +478,3 @@
   Promise.all(pending).catch(() => {
     // Individual errors are already handled; safety net.
   });
-
-})();
