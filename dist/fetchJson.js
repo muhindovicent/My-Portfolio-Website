@@ -29,11 +29,20 @@ export async function fetchJson(path, options = {}) {
   } catch {
     controller = null;
   }
-  const timer = setTimeout(() => controller?.abort(), REQUEST_TIMEOUT_MS);
+
+  // Timeout promise that rejects after REQUEST_TIMEOUT_MS regardless of AbortController support
+  const timeoutPromise = new Promise((_, reject) => {
+    setTimeout(() => reject(new DOMException('Aborted', 'AbortError')), REQUEST_TIMEOUT_MS);
+  });
 
   try {
-    const res = await fetch(API_BASE + path, { signal: controller?.signal });
+    const res = await Promise.race([
+      fetch(API_BASE + path, { signal: controller?.signal }),
+      timeoutPromise
+    ]);
+    
     if (!res.ok) throw new Error('API responded ' + res.status);
+    
     const json = await Promise.race([
       res.json(),
       new Promise((_, reject) => {
@@ -42,11 +51,10 @@ export async function fetchJson(path, options = {}) {
         );
       })
     ]);
+    
     if (cacheKey && json && json.data != null) cacheSet(cacheKey, json.data, effectiveTtl);
     return { data: json && json.data, fromCache: false, error: null };
   } catch (err) {
     return { data: null, fromCache: false, error: err };
-  } finally {
-    clearTimeout(timer);
   }
 }

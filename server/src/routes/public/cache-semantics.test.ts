@@ -54,7 +54,7 @@ describe('cache semantics — real fetchJson cache behavior', () => {
       // Create a fetch that never resolves, but responds to abort signal
       const fetchMock = vi.fn().mockImplementation(
         (_url: string, options?: { signal?: AbortSignal }) => {
-          return new Promise((_, reject) => {
+          return new Promise((resolve, reject) => {
             options?.signal?.addEventListener('abort', () =>
               reject(new DOMException('Aborted', 'AbortError'))
             );
@@ -190,8 +190,8 @@ describe('cache semantics — real fetchJson cache behavior', () => {
               json: async () => {
                 return new Promise(() => {}); // json() never resolves
               },
-            }, 15000);
-          }, 15000);
+            });
+          });
         }
       );
       global.fetch = fetchMock;
@@ -206,8 +206,40 @@ describe('cache semantics — real fetchJson cache behavior', () => {
       // Should time out after REQUEST_TIMEOUT_MS (10s), allow some variance
       expect(elapsed).toBeGreaterThanOrEqual(REQUEST_TIMEOUT_MS - 500);
       expect(elapsed).toBeLessThan(15000);
-    }, 15000);
-  }, 15000);
+    });
+
+    it('fetch hangs without AbortController - still times out', async () => {
+      vi.useFakeTimers();
+
+      // Delete AbortController to simulate environment without it
+      const originalAbortController = global.AbortController;
+      delete global.AbortController;
+
+      try {
+        const fetchMock = vi.fn().mockImplementation(
+          () => new Promise(() => {}) // never resolves
+        );
+        global.fetch = fetchMock;
+
+        const promise = fetchJson('/api/test', { cacheKey: 'test:no-abortcontroller' });
+
+        // Advance past request timeout
+        vi.advanceTimersByTime(REQUEST_TIMEOUT_MS);
+
+        const result = await promise;
+
+        expect(result.error).toBeDefined();
+        expect(result.data).toBeNull();
+        expect(result.fromCache).toBe(false);
+
+        // Restore AbortController
+        global.AbortController = originalAbortController;
+      } finally {
+        global.AbortController = originalAbortController;
+        vi.useRealTimers();
+      }
+    });
+  });
 
   describe('failed live request', () => {
     it('returns error when live request fails and no cache exists', async () => {
@@ -233,7 +265,7 @@ describe('cache semantics — real fetchJson cache behavior', () => {
       await fetchJson('/api/test', { cacheKey: 'test:nocall' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
-      // Second call hits cache - fetch is NOT called even though fetchMock would fail
+      // Second call hits cache - fetch is NOT called even though it would fail
       fetchMock.mockRejectedValueOnce(new Error('Should not be called'));
       const result = await fetchJson('/api/test', { cacheKey: 'test:nocall' });
       expect(result.fromCache).toBe(true);
@@ -280,7 +312,7 @@ describe('cache semantics — real fetchJson cache behavior', () => {
       await fetchJson('/api/test', { cacheKey: 'test:validcache' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
-      // Second call hits cache - fetch is NOT called even though it would fail
+      // Second call hits cache - fetch is NOT called even though its would fail
       fetchMock.mockRejectedValueOnce(new Error('Should not be called'));
       const result = await fetchJson('/api/test', { cacheKey: 'test:validcache' });
       expect(result.fromCache).toBe(true);
