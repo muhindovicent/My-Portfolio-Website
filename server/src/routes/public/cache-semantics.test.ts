@@ -141,7 +141,73 @@ describe('cache semantics — real fetchJson cache behavior', () => {
 
       vi.useRealTimers();
     });
-  });
+
+    it('successful fetch with valid response returns data without error', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ ok: true, data: { value: 'success' } }),
+      });
+      global.fetch = fetchMock;
+
+      const result = await fetchJson('/api/test', { cacheKey: 'test:success' });
+
+      expect(result.error).toBeNull();
+      expect(result.data).toEqual({ value: 'success' });
+      expect(result.fromCache).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('HTTP error response returns error without populating cache', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        json: async () => ({ ok: false, message: 'Not found' }),
+      });
+      global.fetch = fetchMock;
+
+      const result = await fetchJson('/api/test', { cacheKey: 'test:http-error' });
+
+      expect(result.error).toBeDefined();
+      expect(result.error.message).toBe('API responded 404');
+      expect(result.data).toBeNull();
+      expect(result.fromCache).toBe(false);
+
+      // Cache should NOT have been populated
+      expect(cacheGet('test:http-error')).toBeNull();
+    });
+
+    it('response headers arrive but json() never resolves - times out', async () => {
+      // Create a fetch that resolves with headers but json() never resolves,
+      // and responds to abort signal
+      const fetchMock = vi.fn().mockImplementation(
+        (_url: string, options?: { signal?: AbortSignal }) => {
+          return new Promise((resolve, reject) => {
+            options?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError'))
+            );
+            resolve({
+              ok: true,
+              json: async () => {
+                return new Promise(() => {}); // json() never resolves
+              },
+            }, 15000);
+          }, 15000);
+        }
+      );
+      global.fetch = fetchMock;
+
+      const start = Date.now();
+      const result = await fetchJson('/api/test', { cacheKey: 'test:json-hang' });
+      const elapsed = Date.now() - start;
+
+      expect(result.error).toBeDefined();
+      expect(result.data).toBeNull();
+      expect(result.fromCache).toBe(false);
+      // Should time out after REQUEST_TIMEOUT_MS (10s), allow some variance
+      expect(elapsed).toBeGreaterThanOrEqual(REQUEST_TIMEOUT_MS - 500);
+      expect(elapsed).toBeLessThan(15000);
+    }, 15000);
+  }, 15000);
 
   describe('failed live request', () => {
     it('returns error when live request fails and no cache exists', async () => {

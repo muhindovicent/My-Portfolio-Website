@@ -33,13 +33,20 @@ export async function fetchJson(path, options = {}) {
 
   try {
     const res = await fetch(API_BASE + path, { signal: controller?.signal });
-    clearTimeout(timer);
     if (!res.ok) throw new Error('API responded ' + res.status);
-    const json = await res.json();
+    const json = await Promise.race([
+      res.json(),
+      new Promise((_, reject) => {
+        controller?.signal?.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError'))
+        );
+      })
+    ]);
     if (cacheKey && json && json.data != null) cacheSet(cacheKey, json.data, effectiveTtl);
     return { data: json && json.data, fromCache: false, error: null };
   } catch (err) {
-    clearTimeout(timer);
     return { data: null, fromCache: false, error: err };
+  } finally {
+    clearTimeout(timer);
   }
 }

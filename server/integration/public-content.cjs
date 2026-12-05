@@ -136,62 +136,92 @@ before(async () => {
   });
   created.mediaAssetIds.push(media.id);
 
-  await db.project.createMany({
-    data: [
-      {
-        slug: await makeSlug('public-published'),
-        name: 'Public Test Project',
-        label: 'Published project',
-        summary: 'Visible summary',
-        detail: 'Visible detail',
-        repoUrl: 'https://example.test/repo',
-        demoUrl: 'https://example.test/demo',
-        status: 'PUBLISHED',
-        mediaAssetId: media.id,
-        sortOrder: 1,
-      },
-      { slug: await makeSlug('public-draft'), name: 'Public Test Draft', status: 'DRAFT', sortOrder: 2 },
-      { slug: await makeSlug('public-archived'), name: 'Public Test Archived', status: 'ARCHIVED', sortOrder: 3 },
-    ],
-  });
+  const publishedSlug = await makeSlug('public-published');
+  const draftSlug = await makeSlug('public-draft');
+  const archivedSlug = await makeSlug('public-archived');
 
-  await db.personalProfile.createMany({
-    data: [
-      { fullName: 'Public Test Inactive', title: 'Inactive', isActive: false },
-      { fullName: 'Public Test Active', title: 'Active profile', bio: 'Active bio', isActive: true },
-    ],
+  const p1 = await db.project.create({
+    data: {
+      slug: publishedSlug,
+      name: 'Public Test Project',
+      label: 'Published project',
+      summary: 'Visible summary',
+      detail: 'Visible detail',
+      repoUrl: 'https://example.test/repo',
+      demoUrl: 'https://example.test/demo',
+      status: 'PUBLISHED',
+      mediaAssetId: media.id,
+      sortOrder: 1,
+    },
   });
+  const p2 = await db.project.create({
+    data: {
+      slug: draftSlug,
+      name: 'Public Test Draft',
+      status: 'DRAFT',
+      sortOrder: 2,
+    },
+  });
+  const p3 = await db.project.create({
+    data: {
+      slug: archivedSlug,
+      name: 'Public Test Archived',
+      status: 'ARCHIVED',
+      sortOrder: 3,
+    },
+  });
+  created.projectSlugs.add(p1.slug);
+  created.projectSlugs.add(p2.slug);
+  created.projectSlugs.add(p3.slug);
 
-  await db.education.createMany({
-    data: [
-      { institution: 'Public Test University', degree: 'Published degree', status: 'PUBLISHED', sortOrder: 1 },
-      { institution: 'Public Test Draft University', degree: 'Draft degree', status: 'DRAFT', sortOrder: 2 },
-      { institution: 'Public Test Archived University', degree: 'Archived degree', status: 'ARCHIVED', sortOrder: 3 },
-    ],
+  const prof1 = await db.personalProfile.create({
+    data: { fullName: 'Public Test Inactive', title: 'Inactive', isActive: false },
   });
+  const prof2 = await db.personalProfile.create({
+    data: { fullName: 'Public Test Active', title: 'Active profile', bio: 'Active bio', isActive: true },
+  });
+  created.profileIds.push(prof1.id, prof2.id);
 
-  await db.professionalExperience.createMany({
-    data: [
-      { company: 'Public Test Company', role: 'Published role', status: 'PUBLISHED', sortOrder: 1 },
-      { company: 'Public Test Draft Company', role: 'Draft role', status: 'DRAFT', sortOrder: 2 },
-      { company: 'Public Test Archived Company', role: 'Archived role', status: 'ARCHIVED', sortOrder: 3 },
-    ],
+  const e1 = await db.education.create({
+    data: { institution: 'Public Test University', degree: 'Published degree', status: 'PUBLISHED', sortOrder: 1 },
   });
+  const e2 = await db.education.create({
+    data: { institution: 'Public Test Draft University', degree: 'Draft degree', status: 'DRAFT', sortOrder: 2 },
+  });
+  const e3 = await db.education.create({
+    data: { institution: 'Public Test Archived University', degree: 'Archived degree', status: 'ARCHIVED', sortOrder: 3 },
+  });
+  created.educationIds.push(e1.id, e2.id, e3.id);
 
-  await db.certification.createMany({
-    data: [
-      { title: 'Public Test Certificate', issuer: 'Public Test Issuer', status: 'PUBLISHED', imageId: media.id, sortOrder: 1 },
-      { title: 'Public Test Draft Certificate', issuer: 'Public Test Issuer', status: 'DRAFT', sortOrder: 2 },
-      { title: 'Public Test Archived Certificate', issuer: 'Public Test Issuer', status: 'ARCHIVED', sortOrder: 3 },
-    ],
+  const x1 = await db.professionalExperience.create({
+    data: { company: 'Public Test Company', role: 'Published role', status: 'PUBLISHED', sortOrder: 1 },
   });
+  const x2 = await db.professionalExperience.create({
+    data: { company: 'Public Test Draft Company', role: 'Draft role', status: 'DRAFT', sortOrder: 2 },
+  });
+  const x3 = await db.professionalExperience.create({
+    data: { company: 'Public Test Archived Company', role: 'Archived role', status: 'ARCHIVED', sortOrder: 3 },
+  });
+  created.experienceIds.push(x1.id, x2.id, x3.id);
 
-  await db.skill.createMany({
-    data: [
-      { category: 'Public Test', name: 'Public Test Skill', sortOrder: 1 },
-      { category: 'Public Test', name: 'Public Test Skill Two', sortOrder: 2 },
-    ],
+  const c1 = await db.certification.create({
+    data: { title: 'Public Test Certificate', issuer: 'Public Test Issuer', status: 'PUBLISHED', imageId: media.id, sortOrder: 1 },
   });
+  const c2 = await db.certification.create({
+    data: { title: 'Public Test Draft Certificate', issuer: 'Public Test Issuer', status: 'DRAFT', sortOrder: 2 },
+  });
+  const c3 = await db.certification.create({
+    data: { title: 'Public Test Archived Certificate', issuer: 'Public Test Issuer', status: 'ARCHIVED', sortOrder: 3 },
+  });
+  created.certificationIds.push(c1.id, c2.id, c3.id);
+
+  const s1 = await db.skill.create({
+    data: { category: 'Public Test', name: 'Public Test Skill', sortOrder: 1 },
+  });
+  const s2 = await db.skill.create({
+    data: { category: 'Public Test', name: 'Public Test Skill Two', sortOrder: 2 },
+  });
+  created.skillIds.push(s1.id, s2.id);
 });
 
 after(async () => {
