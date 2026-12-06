@@ -30,31 +30,36 @@ export async function fetchJson(path, options = {}) {
     controller = null;
   }
 
-  // Timeout promise that rejects after REQUEST_TIMEOUT_MS regardless of AbortController support
+  // Independent 10-second timeout rejection that covers both fetch() and response.json().
+  // Fires regardless of AbortController support, so a hanging request always rejects.
+  let timeoutId;
   const timeoutPromise = new Promise((_, reject) => {
-    setTimeout(() => reject(new DOMException('Aborted', 'AbortError')), REQUEST_TIMEOUT_MS);
+    timeoutId = setTimeout(() => {
+      // Terminate the underlying request when AbortController is available.
+      controller?.abort();
+      reject(new DOMException('Aborted', 'AbortError'));
+    }, REQUEST_TIMEOUT_MS);
   });
 
   try {
-    const res = await Promise.race([
-      fetch(API_BASE + path, { signal: controller?.signal }),
+    // Race the full fetch + JSON parse against the timeout so a hang at either stage
+    // still rejects after REQUEST_TIMEOUT_MS total elapsed time.
+    const result = await Promise.race([
+      (async () => {
+        const res = await fetch(API_BASE + path, { signal: controller?.signal });
+        if (!res.ok) throw new Error('API responded ' + res.status);
+        return await res.json();
+      })(),
       timeoutPromise
     ]);
-    
-    if (!res.ok) throw new Error('API responded ' + res.status);
-    
-    const json = await Promise.race([
-      res.json(),
-      new Promise((_, reject) => {
-        controller?.signal?.addEventListener('abort', () =>
-          reject(new DOMException('Aborted', 'AbortError'))
-        );
-      })
-    ]);
-    
-    if (cacheKey && json && json.data != null) cacheSet(cacheKey, json.data, effectiveTtl);
-    return { data: json && json.data, fromCache: false, error: null };
+
+    clearTimeout(timeoutId);
+    if (cacheKey && result && result.data != null) cacheSet(cacheKey, result.data, effectiveTtl);
+    return { data: result && result.data, fromCache: false, error: null };
   } catch (err) {
+    // Clear the timer and abort any still-hanging request; never cache a timed-out response.
+    clearTimeout(timeoutId);
+    controller?.abort();
     return { data: null, fromCache: false, error: err };
   }
 }
