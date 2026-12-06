@@ -313,8 +313,101 @@ describe('Published public content API', () => {
 });
 
 describe('Create-only content importer', () => {
+  const IMPORTER_PROJECT_SLUGS = ['mafuta-watch', 'tunza', 'mckanim'];
+  const IMPORTER_PROFILE_ID = 'profile-default';
+  const IMPORTER_CERT_IDS = ['cert-1', 'cert-2', 'cert-3', 'cert-4'];
+  const IMPORTER_MEDIA_IDS = IMPORTER_CERT_IDS.map((id) => `media-${id}`);
+  const IMPORTER_SETTING_KEYS = ['nav', 'hero', 'about', 'contact', 'footer'];
+  const IMPORTER_EDUCATION_ID = 'education-cavendish';
+  const IMPORTER_EXPERIENCE_ID = 'experience-team-kodepalz';
+  const IMPORTER_LEADERSHIP_ID = 'leadership-ieee-cavendish';
+
+  // Strip Prisma system fields so a snapshot can be written back with update().
+  function scalarSnapshot(record) {
+    if (!record) return null;
+    const { id, createdAt, updatedAt, ...rest } = record;
+    return rest;
+  }
+
+  // Snapshot every record the create-only importer may touch, keyed by identifier, so
+  // the database can be restored to its exact pre-test state afterward. This is the
+  // isolation boundary: existing records are never deleted or overwritten by the test.
+  async function captureImporterState() {
+    const projects = {};
+    for (const slug of IMPORTER_PROJECT_SLUGS) {
+      projects[slug] = await db.project.findUnique({ where: { slug } });
+    }
+    const profile = await db.personalProfile.findUnique({ where: { id: IMPORTER_PROFILE_ID } });
+    const certifications = {};
+    for (const id of IMPORTER_CERT_IDS) {
+      certifications[id] = await db.certification.findUnique({ where: { id } });
+    }
+    const mediaAssets = {};
+    for (const id of IMPORTER_MEDIA_IDS) {
+      mediaAssets[id] = await db.mediaAsset.findUnique({ where: { id } });
+    }
+    const skillsList = await db.skill.findMany({ where: { id: { startsWith: 'skill-' } } });
+    const skills = {};
+    for (const skill of skillsList) skills[skill.id] = skill;
+    const education = await db.education.findUnique({ where: { id: IMPORTER_EDUCATION_ID } });
+    const experience = await db.professionalExperience.findUnique({
+      where: { id: IMPORTER_EXPERIENCE_ID },
+    });
+    const leadership = await db.leadershipPosition.findUnique({ where: { id: IMPORTER_LEADERSHIP_ID } });
+    const settingsList = await db.websiteSetting.findMany({ where: { key: { in: IMPORTER_SETTING_KEYS } } });
+    const settings = {};
+    for (const setting of settingsList) settings[setting.key] = setting;
+
+    return { projects, profile, certifications, mediaAssets, skills, education, experience, leadership, settings };
+  }
+
+  // Restore the database to the captured pre-test state:
+  // - Records that existed before are restored to their pre-test values, rolling back
+  //   administrator edits made during the idempotency assertions.
+  // - Records that did not exist before but were created by the importer during the test
+  //   are deleted, so nothing leaks between runs.
+  // No broad deleteMany() is used; only importer-created records that were absent before
+  // the test are removed, and existing records are always preserved.
+  async function restoreImporterState(pre) {
+    const restoreModel = async (model, where, before) => {
+      const after = await model.findUnique({ where });
+      if (before === null) {
+        if (after !== null) await model.delete({ where });
+      } else if (after !== null) {
+        await model.update({ where, data: scalarSnapshot(before) });
+      }
+    };
+
+    for (const slug of IMPORTER_PROJECT_SLUGS) {
+      await restoreModel(db.project, { slug }, pre.projects[slug]);
+    }
+    await restoreModel(db.personalProfile, { id: IMPORTER_PROFILE_ID }, pre.profile);
+    for (const id of IMPORTER_CERT_IDS) {
+      await restoreModel(db.certification, { id }, pre.certifications[id]);
+    }
+    for (const id of IMPORTER_MEDIA_IDS) {
+      await restoreModel(db.mediaAsset, { id }, pre.mediaAssets[id]);
+    }
+    const afterSkills = await db.skill.findMany({ where: { id: { startsWith: 'skill-' } } });
+    const beforeSkillIds = Object.keys(pre.skills);
+    for (const skill of afterSkills) {
+      if (beforeSkillIds.includes(skill.id)) {
+        await restoreModel(db.skill, { id: skill.id }, pre.skills[skill.id]);
+      } else {
+        await db.skill.delete({ where: { id: skill.id } });
+      }
+    }
+    await restoreModel(db.education, { id: IMPORTER_EDUCATION_ID }, pre.education);
+    await restoreModel(db.professionalExperience, { id: IMPORTER_EXPERIENCE_ID }, pre.experience);
+    await restoreModel(db.leadershipPosition, { id: IMPORTER_LEADERSHIP_ID }, pre.leadership);
+    for (const key of IMPORTER_SETTING_KEYS) {
+      await restoreModel(db.websiteSetting, { key }, pre.settings[key]);
+    }
+  }
+
   test('dry-runs, imports once, stays idempotent and preserves administrator edits', async () => {
     await cleanFixtures();
+    const pre = await captureImporterState();
     try {
       const dryRun = runImporter();
       assert.match(dryRun, /dry-run complete/);
@@ -347,6 +440,7 @@ describe('Create-only content importer', () => {
       assert.equal(preservedProject.status, 'DRAFT');
       assert.equal(preservedProfile.fullName, 'Admin Edited Name');
     } finally {
+      await restoreImporterState(pre);
       await cleanFixtures();
     }
   });
