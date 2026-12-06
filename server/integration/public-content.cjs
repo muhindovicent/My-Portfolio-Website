@@ -361,7 +361,11 @@ describe('Create-only content importer', () => {
     return { projects, profile, certifications, mediaAssets, skills, education, experience, leadership, settings };
   }
 
-  // Restore the database to the captured pre-test state:
+  // Restore the database to the captured pre-test state inside a single Prisma
+  // transaction so restoration is atomic: either every record is rolled back to its
+  // pre-test value (and every importer-created record is deleted), or none are.
+  // This prevents a midway failure from leaving the database in a partially-restored
+  // state that could leak between consecutive test runs.
   // - Records that existed before are restored to their pre-test values, rolling back
   //   administrator edits made during the idempotency assertions.
   // - Records that did not exist before but were created by the importer during the test
@@ -369,40 +373,42 @@ describe('Create-only content importer', () => {
   // No broad deleteMany() is used; only importer-created records that were absent before
   // the test are removed, and existing records are always preserved.
   async function restoreImporterState(pre) {
-    const restoreModel = async (model, where, before) => {
-      const after = await model.findUnique({ where });
-      if (before === null) {
-        if (after !== null) await model.delete({ where });
-      } else if (after !== null) {
-        await model.update({ where, data: scalarSnapshot(before) });
-      }
-    };
+    await db.$transaction(async (tx) => {
+      const restoreModel = async (model, where, before) => {
+        const after = await model.findUnique({ where });
+        if (before === null) {
+          if (after !== null) await model.delete({ where });
+        } else if (after !== null) {
+          await model.update({ where, data: scalarSnapshot(before) });
+        }
+      };
 
-    for (const slug of IMPORTER_PROJECT_SLUGS) {
-      await restoreModel(db.project, { slug }, pre.projects[slug]);
-    }
-    await restoreModel(db.personalProfile, { id: IMPORTER_PROFILE_ID }, pre.profile);
-    for (const id of IMPORTER_CERT_IDS) {
-      await restoreModel(db.certification, { id }, pre.certifications[id]);
-    }
-    for (const id of IMPORTER_MEDIA_IDS) {
-      await restoreModel(db.mediaAsset, { id }, pre.mediaAssets[id]);
-    }
-    const afterSkills = await db.skill.findMany({ where: { id: { startsWith: 'skill-' } } });
-    const beforeSkillIds = Object.keys(pre.skills);
-    for (const skill of afterSkills) {
-      if (beforeSkillIds.includes(skill.id)) {
-        await restoreModel(db.skill, { id: skill.id }, pre.skills[skill.id]);
-      } else {
-        await db.skill.delete({ where: { id: skill.id } });
+      for (const slug of IMPORTER_PROJECT_SLUGS) {
+        await restoreModel(tx.project, { slug }, pre.projects[slug]);
       }
-    }
-    await restoreModel(db.education, { id: IMPORTER_EDUCATION_ID }, pre.education);
-    await restoreModel(db.professionalExperience, { id: IMPORTER_EXPERIENCE_ID }, pre.experience);
-    await restoreModel(db.leadershipPosition, { id: IMPORTER_LEADERSHIP_ID }, pre.leadership);
-    for (const key of IMPORTER_SETTING_KEYS) {
-      await restoreModel(db.websiteSetting, { key }, pre.settings[key]);
-    }
+      await restoreModel(tx.personalProfile, { id: IMPORTER_PROFILE_ID }, pre.profile);
+      for (const id of IMPORTER_CERT_IDS) {
+        await restoreModel(tx.certification, { id }, pre.certifications[id]);
+      }
+      for (const id of IMPORTER_MEDIA_IDS) {
+        await restoreModel(tx.mediaAsset, { id }, pre.mediaAssets[id]);
+      }
+      const afterSkills = await tx.skill.findMany({ where: { id: { startsWith: 'skill-' } } });
+      const beforeSkillIds = Object.keys(pre.skills);
+      for (const skill of afterSkills) {
+        if (beforeSkillIds.includes(skill.id)) {
+          await restoreModel(tx.skill, { id: skill.id }, pre.skills[skill.id]);
+        } else {
+          await tx.skill.delete({ where: { id: skill.id } });
+        }
+      }
+      await restoreModel(tx.education, { id: IMPORTER_EDUCATION_ID }, pre.education);
+      await restoreModel(tx.professionalExperience, { id: IMPORTER_EXPERIENCE_ID }, pre.experience);
+      await restoreModel(tx.leadershipPosition, { id: IMPORTER_LEADERSHIP_ID }, pre.leadership);
+      for (const key of IMPORTER_SETTING_KEYS) {
+        await restoreModel(tx.websiteSetting, { key }, pre.settings[key]);
+      }
+    });
   }
 
   test('dry-runs, imports once, stays idempotent and preserves administrator edits', async () => {
@@ -443,5 +449,76 @@ describe('Create-only content importer', () => {
       await restoreImporterState(pre);
       await cleanFixtures();
     }
+  });
+
+  test('restores exact pre-test database state after importer runs', async () => {
+    await cleanFixtures();
+    const pre = await captureImporterState();
+
+    // Capture pre-restoration counts for every table the importer touches.
+    const preCounts = {
+      projects: await db.project.count({ where: { slug: { in: IMPORTER_PROJECT_SLUGS } } }),
+      profiles: await db.personalProfile.count({ where: { id: IMPORTER_PROFILE_ID } }),
+      certifications: await db.certification.count({ where: { id: { in: IMPORTER_CERT_IDS } } }),
+      mediaAssets: await db.mediaAsset.count({ where: { id: { in: IMPORTER_MEDIA_IDS } } }),
+      skills: await db.skill.count({ where: { id: { startsWith: 'skill-' } } }),
+      education: await db.education.count({ where: { id: IMPORTER_EDUCATION_ID } }),
+      experience: await db.professionalExperience.count({ where: { id: IMPORTER_EXPERIENCE_ID } }),
+      leadership: await db.leadershipPosition.count({ where: { id: IMPORTER_LEADERSHIP_ID } }),
+      settings: await db.websiteSetting.count({ where: { key: { in: IMPORTER_SETTING_KEYS } } }),
+    };
+
+    const applied = runImporter(['--apply']);
+    assert.match(applied, /apply complete/);
+
+    // After import, importer records must exist.
+    assert.equal(await db.project.count({ where: { slug: { in: IMPORTER_PROJECT_SLUGS } } }), 3);
+    assert.equal(await db.certification.count({ where: { id: { in: IMPORTER_CERT_IDS } } }), 4);
+    assert.equal(await db.skill.count({ where: { id: { startsWith: 'skill-' } } }), 24);
+
+    // Restore to pre-test state (atomic via transaction).
+    await restoreImporterState(pre);
+
+    // Post-restoration counts must match pre-restoration counts exactly.
+    assert.equal(await db.project.count({ where: { slug: { in: IMPORTER_PROJECT_SLUGS } } }), preCounts.projects);
+    assert.equal(await db.personalProfile.count({ where: { id: IMPORTER_PROFILE_ID } }), preCounts.profiles);
+    assert.equal(await db.certification.count({ where: { id: { in: IMPORTER_CERT_IDS } } }), preCounts.certifications);
+    assert.equal(await db.mediaAsset.count({ where: { id: { in: IMPORTER_MEDIA_IDS } } }), preCounts.mediaAssets);
+    assert.equal(await db.skill.count({ where: { id: { startsWith: 'skill-' } } }), preCounts.skills);
+    assert.equal(await db.education.count({ where: { id: IMPORTER_EDUCATION_ID } }), preCounts.education);
+    assert.equal(await db.professionalExperience.count({ where: { id: IMPORTER_EXPERIENCE_ID } }), preCounts.experience);
+    assert.equal(await db.leadershipPosition.count({ where: { id: IMPORTER_LEADERSHIP_ID } }), preCounts.leadership);
+    assert.equal(await db.websiteSetting.count({ where: { key: { in: IMPORTER_SETTING_KEYS } } }), preCounts.settings);
+
+    // No importer-created records may leak when they did not exist before.
+    if (preCounts.projects === 0) {
+      assert.equal(await db.project.count({ where: { slug: { in: IMPORTER_PROJECT_SLUGS } } }), 0);
+    }
+    if (preCounts.profiles === 0) {
+      assert.equal(await db.personalProfile.count({ where: { id: IMPORTER_PROFILE_ID } }), 0);
+    }
+    if (preCounts.certifications === 0) {
+      assert.equal(await db.certification.count({ where: { id: { in: IMPORTER_CERT_IDS } } }), 0);
+    }
+    if (preCounts.mediaAssets === 0) {
+      assert.equal(await db.mediaAsset.count({ where: { id: { in: IMPORTER_MEDIA_IDS } } }), 0);
+    }
+    if (preCounts.skills === 0) {
+      assert.equal(await db.skill.count({ where: { id: { startsWith: 'skill-' } } }), 0);
+    }
+    if (preCounts.education === 0) {
+      assert.equal(await db.education.count({ where: { id: IMPORTER_EDUCATION_ID } }), 0);
+    }
+    if (preCounts.experience === 0) {
+      assert.equal(await db.professionalExperience.count({ where: { id: IMPORTER_EXPERIENCE_ID } }), 0);
+    }
+    if (preCounts.leadership === 0) {
+      assert.equal(await db.leadershipPosition.count({ where: { id: IMPORTER_LEADERSHIP_ID } }), 0);
+    }
+    if (preCounts.settings === 0) {
+      assert.equal(await db.websiteSetting.count({ where: { key: { in: IMPORTER_SETTING_KEYS } } }), 0);
+    }
+
+    await cleanFixtures();
   });
 });
