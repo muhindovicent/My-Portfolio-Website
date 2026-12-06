@@ -521,4 +521,54 @@ describe('Create-only content importer', () => {
 
     await cleanFixtures();
   });
+
+  test('transaction rolls back completely when restoration fails midway', async () => {
+    await cleanFixtures();
+    const pre = await captureImporterState();
+
+    // Run importer to create records that restoration would normally remove.
+    runImporter(['--apply']);
+    assert.equal(await db.project.count({ where: { slug: { in: IMPORTER_PROJECT_SLUGS } } }), 3);
+
+    // Inject a failure into tx.project.update inside the Prisma transaction.
+    const originalTransaction = db.$transaction.bind(db);
+    db.$transaction = async (callback) => {
+      return await originalTransaction(async (innerTx) => {
+        const failingTx = new Proxy(innerTx, {
+          get(target, prop) {
+            if (prop === 'project') {
+              return new Proxy(innerTx.project, {
+                get(t, p) {
+                  if (p === 'update') {
+                    return async () => { throw new Error('injected restoration failure'); };
+                  }
+                  return t[p];
+                }
+              });
+            }
+            return target[prop];
+          }
+        });
+        return await callback(failingTx);
+      });
+    };
+
+    let threw = false;
+    try {
+      await restoreImporterState(pre);
+    } catch {
+      threw = true;
+    } finally {
+      db.$transaction = originalTransaction;
+    }
+
+    assert.ok(threw, 'restoreImporterState should throw on injected failure');
+
+    // Complete rollback: importer records still exist (nothing was restored).
+    assert.equal(await db.project.count({ where: { slug: { in: IMPORTER_PROJECT_SLUGS } } }), 3);
+    assert.equal(await db.certification.count({ where: { id: { in: IMPORTER_CERT_IDS } } }), 4);
+    assert.equal(await db.skill.count({ where: { id: { startsWith: 'skill-' } } }), 24);
+
+    await cleanFixtures();
+  });
 });

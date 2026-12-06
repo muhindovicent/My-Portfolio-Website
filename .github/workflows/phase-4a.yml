@@ -1,9 +1,9 @@
 name: Phase 4A verification
 on:
   push:
-    branches: [main, feature/portfolio-studio, feature/phase-4b1-public-content]
+    branches: [main, feature/portfolio-studio, feature/phase-4b1-public-content, integration/m3-dynamic-content]
   pull_request:
-    branches: [main, feature/portfolio-studio, feature/phase-4b1-public-content]
+    branches: [main, feature/portfolio-studio, feature/phase-4b1-public-content, integration/m3-dynamic-content, feature/portfolio-redesign]
 
 permissions:
   contents: read
@@ -53,6 +53,8 @@ jobs:
           npm run test:integration
       - run: npm run test:integration:studio
       - run: npm run test:integration:public
+      - name: Public integration repeatability (second consecutive run, same DB)
+        run: npm run test:integration:public
       - name: Rehearse staging configuration on disposable PostgreSQL
         run: node --test integration/staging.cjs
       - name: Download Playwright browsers
