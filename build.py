@@ -60,7 +60,7 @@ page('/', 'Portfolio', f"""
 <section class="experience-strip"><h2>THE PERSON<br><em>behind the work.</em></h2><div><p>Explore my experience, volunteering, and professional learning.</p><a class="pill" href="/experience/">Experience & certifications ↗</a></div></section>
 """, page_name='home')
 
-page('/work/', 'Work', f'<section class="wrap inner"><h1>Selected work</h1><p class="lead">Explore my web projects and the problems they address.</p><div data-list="projects" class="list"><p class="content-loading">Loading projects…</p></div></section>', page_name='work')
+page('/work/', 'Work', f'<section class="wrap inner"><h1>Selected work</h1><p class="lead">Explore my web projects and the problems they address.</p><div data-list="projects" data-public-projects class="list"><p class="content-loading">Loading projects…</p></div></section>', page_name='work')
 
 for slug, name, label, summary, detail, repo, demo in projects:
     page(f'/work/{slug}/', name, f'''<article class="wrap inner case" data-project-container data-project-slug="{slug}"><a href="/work/">← All work</a>
@@ -74,7 +74,7 @@ page('/work/_project/', 'Project', '''<article class="wrap inner case" data-proj
 <p class="eyebrow" data-project-label>Work</p><h1 data-field="project.name">Loading project…</h1><p class="lead" data-field="project.summary"></p>
 <img data-field="project.image" src="" alt="" loading="lazy" hidden style="max-width:100%;height:auto;display:block;margin:1rem 0;">
 <div class="actions" data-project-links></div>
-<section class="case-body"><h2>Project overview</h2><p data-field="project.detail"></p></section>
+<section class="case-body"><h2>Project overview</h2><p data-field="project.detail" data-project-detail></p></section>
 <p class="content-status" data-project-status role="status" hidden></p></article>''', page_name='project')
 
 page('/experience/','Experience & recognition',f'<section class="inner"><h1>Experience<br><em>& recognition.</em></h1><p class="lead">Community service, teamwork, and leadership development alongside software engineering.</p><div data-list="experience" class="credentials"><p class="content-loading">Loading experience…</p></div><div data-list="education" class="credentials"><p class="content-loading">Loading education…</p></div><div data-list="certifications" class="credentials"><p class="content-loading">Loading certifications…</p></div><div data-list="recognition" class="credentials"><p class="content-loading">Loading recognition…</p></div><div data-list="leadership" class="credentials"><p class="content-loading">Loading leadership…</p></div></section>', page_name='experience')

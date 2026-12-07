@@ -216,10 +216,10 @@ before(async () => {
   created.certificationIds.push(c1.id, c2.id, c3.id);
 
   const s1 = await db.skill.create({
-    data: { category: 'Public Test', name: 'Public Test Skill', sortOrder: 1 },
+    data: { category: 'Public Test', name: 'Public Test Skill', status: 'PUBLISHED', sortOrder: 1 },
   });
   const s2 = await db.skill.create({
-    data: { category: 'Public Test', name: 'Public Test Skill Two', sortOrder: 2 },
+    data: { category: 'Public Test', name: 'Public Test Skill Two', status: 'PUBLISHED', sortOrder: 2 },
   });
   created.skillIds.push(s1.id, s2.id);
 });
@@ -376,7 +376,7 @@ describe('Create-only content importer', () => {
     await db.$transaction(async (tx) => {
       const restoreModel = async (model, where, before) => {
         const after = await model.findUnique({ where });
-        if (before === null) {
+        if (before == null) {
           if (after !== null) await model.delete({ where });
         } else if (after !== null) {
           await model.update({ where, data: scalarSnapshot(before) });
@@ -530,7 +530,7 @@ describe('Create-only content importer', () => {
     runImporter(['--apply']);
     assert.equal(await db.project.count({ where: { slug: { in: IMPORTER_PROJECT_SLUGS } } }), 3);
 
-    // Inject a failure into tx.project.update inside the Prisma transaction.
+    // Inject a failure into tx.project.delete inside the Prisma transaction.
     const originalTransaction = db.$transaction.bind(db);
     db.$transaction = async (callback) => {
       return await originalTransaction(async (innerTx) => {
@@ -539,7 +539,7 @@ describe('Create-only content importer', () => {
             if (prop === 'project') {
               return new Proxy(innerTx.project, {
                 get(t, p) {
-                  if (p === 'update') {
+                  if (p === 'delete') {
                     return async () => { throw new Error('injected restoration failure'); };
                   }
                   return t[p];
@@ -569,6 +569,9 @@ describe('Create-only content importer', () => {
     assert.equal(await db.certification.count({ where: { id: { in: IMPORTER_CERT_IDS } } }), 4);
     assert.equal(await db.skill.count({ where: { id: { startsWith: 'skill-' } } }), 24);
 
+    // Restore original transaction function and clean up importer-created records
+    // so they do not leak into subsequent test runs.
+    await restoreImporterState(pre);
     await cleanFixtures();
   });
 });
