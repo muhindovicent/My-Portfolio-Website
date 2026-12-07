@@ -11,3 +11,9 @@ declare module '../../../../dist/cache.js' {
   export function cacheGet(key: string): unknown;
   export function cacheSet(key: string, value: unknown, ttl?: number): void;
 }
+
+declare module 'supertest' {
+  function request(app: unknown): any;
+  export default request;
+  export { request };
+}
