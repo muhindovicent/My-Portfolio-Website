@@ -69,7 +69,8 @@ test.describe('Portfolio Studio — project CRUD', () => {
     await expect(page.getByText(slug)).toBeVisible();
   });
 
-  test('edits a project by slug through the modal form', async ({ authenticatedPage }) => {
+  test('edits a project by slug through the modal form', async ({ authenticatedPage, seededDb }) => {
+    void seededDb;
     const page = authenticatedPage;
     const row = page.locator('tr', { hasText: FIXTURE_SLUG });
     await row.getByRole('button', { name: /Edit Project/ }).click();
@@ -83,7 +84,8 @@ test.describe('Portfolio Studio — project CRUD', () => {
     await expect(row).toContainText('Browser Updated Project');
   });
 
-  test('deletes a project by slug after confirmation', async ({ authenticatedPage }) => {
+  test('deletes a project by slug after confirmation', async ({ authenticatedPage, seededDb }) => {
+    void seededDb;
     const page = authenticatedPage;
     const row = page.locator('tr', { hasText: FIXTURE_SLUG });
     await row.getByRole('button', { name: /Delete Project/ }).click();
@@ -95,7 +97,8 @@ test.describe('Portfolio Studio — project CRUD', () => {
     await expect(row).toHaveCount(0);
   });
 
-  test('filters projects by status', async ({ authenticatedPage }) => {
+  test('filters projects by status', async ({ authenticatedPage, seededDb }) => {
+    void seededDb;
     const page = authenticatedPage;
     await page.getByLabel('Filter by status').selectOption('PUBLISHED');
     await expect(page.locator('tr', { hasText: FIXTURE_SLUG })).toBeVisible();
@@ -129,7 +132,8 @@ test.describe('Portfolio Studio — settings', () => {
 
 test.describe('Portfolio Studio — confirmation dismissal', () => {
   for (const dismissal of ['Escape', 'backdrop', 'close button'] as const) {
-    test(`resolves a canceled confirmation via ${dismissal}`, async ({ authenticatedPage }) => {
+    test(`resolves a canceled confirmation via ${dismissal}`, async ({ authenticatedPage, seededDb }) => {
+      void seededDb;
       const page = authenticatedPage;
       const row = page.locator('tr', { hasText: FIXTURE_SLUG });
       await row.getByRole('button', { name: /Delete Project/ }).click();
