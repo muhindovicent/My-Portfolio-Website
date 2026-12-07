@@ -31,12 +31,12 @@ for (const [resource, label, titleField, detailField] of [
 
 test('media: add, list and remove a reference', async ({ authenticatedPage: page }) => {
   await page.goto('/admin/media');
-  await page.getByRole('button', { name: 'Add media' }).click();
+  await page.getByRole('button', { name: /Upload file/ }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Filename').fill('smoke.svg');
-  await dialog.getByLabel('Image URL').fill('https://example.test/smoke.svg');
-  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('button', { name: 'Delete smoke.svg' }).click();
+  await dialog.getByLabel('Alt text').fill('Smoke media');
+  await dialog.getByLabel('File').setInputFiles('tests/fixtures/smoke.png');
+  await dialog.getByRole('button', { name: 'Upload' }).click();
+  await page.getByRole('button', { name: 'Delete smoke.png' }).click();
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByText('No media yet')).toBeVisible();
 });

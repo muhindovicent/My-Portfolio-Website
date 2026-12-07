@@ -35,6 +35,7 @@ async function cleanDatabase(db) {
   await db.certification.deleteMany({ where: { title: { startsWith: 'Smoke ' } } });
   await db.skill.deleteMany({ where: { name: { startsWith: 'Smoke ' } } });
   await db.mediaAsset.deleteMany({ where: { filename: 'smoke.svg' } });
+  await db.mediaAsset.deleteMany({ where: { filename: 'smoke.png' } });
   await db.contactMessage.deleteMany({ where: { email: 'smoke@example.test' } });
 }
 
