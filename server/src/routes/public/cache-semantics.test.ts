@@ -168,7 +168,7 @@ describe('cache semantics — real fetchJson cache behavior', () => {
       const result = await fetchJson('/api/test', { cacheKey: 'test:http-error' });
 
       expect(result.error).toBeDefined();
-      expect(result.error.message).toBe('API responded 404');
+      expect(result.error!.message).toBe('API responded 404');
       expect(result.data).toBeNull();
       expect(result.fromCache).toBe(false);
 
@@ -213,7 +213,7 @@ describe('cache semantics — real fetchJson cache behavior', () => {
 
       // Delete AbortController to simulate environment without it
       const originalAbortController = global.AbortController;
-      delete global.AbortController;
+      delete (global as any).AbortController;
 
       try {
         const fetchMock = vi.fn().mockImplementation(
@@ -249,7 +249,7 @@ describe('cache semantics — real fetchJson cache behavior', () => {
       const result = await fetchJson('/api/test', { cacheKey: 'test:fail' });
 
       expect(result.error).toBeDefined();
-      expect(result.error.message).toBe('Network error');
+      expect(result.error!.message).toBe('Network error');
       expect(result.data).toBeNull();
       expect(result.fromCache).toBe(false);
     });
